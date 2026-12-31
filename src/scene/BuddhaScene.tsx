@@ -1,0 +1,110 @@
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Canvas, createPortal, useFrame, useThree } from '@react-three/fiber';
+import { Environment, PerformanceMonitor, useGLTF } from '@react-three/drei';
+import { BloomEffect, ClearPass, Effect, EffectComposer, EffectPass, RenderPass, ToneMappingEffect, ToneMappingMode, VignetteEffect } from 'postprocessing';
+import * as THREE from 'three';
+import { AIRPORTS, FLIGHTS } from '../data/flights';
+import { FILES, withDraco } from '../lib/assets';
+import { Director, RADIANCE } from '../lib/director';
+import { Hud } from '../lib/hud';
+import { clamp, ease } from '../lib/maths';
+import { quality } from '../lib/quality';
+import { getRoute } from '../lib/store';
+import { AtrAircraft, type AircraftHandle } from './AtrAircraft';
+import { HimalayaTerrain } from './HimalayaTerrain';
+import { GROUND, Tarmac, contact } from './Tarmac';
+import { KX, KZ, LAT0, LON0, type World } from './world';
+
+/** Blender's "Medium High Contrast" look on top of AgX, which three.js does not have built in. */
+class LookEffect extends Effect { constructor() { super('Look', 'void mainImage(const in vec4 c,const in vec2 uv,out vec4 o){ vec3 x=c.rgb; float l=dot(x,vec3(.2126,.7152,.0722)); x=max(mix(vec3(l),x,1.34),0.); x=mix(x,x*x*(3.-2.*x),.45); o=vec4(x,c.a); }'); } }
+const EXPOSURE = 2.55; // set so sunlit white paint lands just under display white
+
+function Routes({ director }: { director: Director }) {
+  const kit = useMemo(() => {
+    const g = new THREE.Group(), dim = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.9, 0.9, 0.9), transparent: true, opacity: 0 }), arcs: Record<string, THREE.Mesh> = {}, dots: Record<string, THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>> = {};
+    for (const k of Object.keys(FLIGHTS)) { const [a, b] = k.split('-'); if (arcs[`${b}-${a}`]) continue; g.add((arcs[k] = new THREE.Mesh(new THREE.TubeGeometry(director.arc(a, b), 48, 0.55, 6), dim))); }
+    const ring = new THREE.CylinderGeometry(3.6, 3.6, 1.4, 28); for (const c of Object.keys(AIRPORTS)) { const m = new THREE.Mesh(ring, new THREE.MeshBasicMaterial({ transparent: true })); m.position.copy(director.point(c)); g.add((dots[c] = m)); }
+    const hot = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ transparent: true, uniforms: { uA: { value: 0 }, uG: { value: 1 }, uC: { value: new THREE.Color('#f08a00') } }, vertexShader: 'varying float u;void main(){u=uv.x;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying float u;uniform float uA,uG;uniform vec3 uC;void main(){if(u>uG)discard;gl_FragColor=vec4(uC*.75,uA);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' })); hot.renderOrder = 3; g.add(hot);
+    return { g, dim, arcs, dots, hot, key: '' };
+  }, [director]);
+  useFrame(() => {
+    const on = director.mapOn, r = getRoute(), k = `${r.from}-${r.to}`; kit.g.visible = on > 0; if (!on) return; kit.dim.opacity = on * 0.8; kit.hot.material.uniforms.uA.value = on; kit.hot.material.uniforms.uG.value = quality.still ? 1 : ease(clamp(director.age / 1.1));
+    if (director.curve && kit.key !== director.curveKey) { kit.key = director.curveKey; kit.hot.geometry.dispose(); kit.hot.geometry = new THREE.TubeGeometry(director.curve, 72, 1.5, 8); }
+    for (const [c, m] of Object.entries(kit.dots)) { const a = c === r.from || c === r.to, z = (a ? 1.35 : 0.8) * (director.narrow ? 1.5 : 1); m.material.opacity = on; m.material.color.set(a ? '#e08200' : '#f4f4f4'); m.scale.set(z, 1, z); }
+    for (const [n, m] of Object.entries(kit.arcs)) m.visible = n !== k && n !== `${r.to}-${r.from}`;
+  }, 0);
+  useEffect(() => () => kit.g.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } }), [kit]);
+  return <primitive object={kit.g} />;
+}
+
+/** Everything measured in metres: aircraft, apron, its lights and shadows. */
+function Hangar({ world, director, rig, plane, apron, sun, env }: { world: World; director: Director; rig: React.RefObject<THREE.Group | null>; plane: React.RefObject<AircraftHandle | null>; apron: React.RefObject<THREE.Group | null>; sun: React.RefObject<THREE.DirectionalLight | null>; env: React.RefObject<THREE.HemisphereLight | null> }) {
+  const target = useMemo(() => new THREE.Object3D(), []), size = quality.low ? 1024 : 4096;
+  return (
+    <>
+      <Environment files={FILES.sky} background={false} environmentIntensity={0.62} />
+      <fogExp2 attach="fog" args={[world.U.uFog.value, 0.00042]} />
+      <directionalLight ref={sun} castShadow target={target} shadow-mapSize={[size, size]} shadow-bias={-0.0003} shadow-normalBias={0.035} shadow-radius={3} shadow-camera-left={-34} shadow-camera-right={34} shadow-camera-top={24} shadow-camera-bottom={-24} shadow-camera-near={1} shadow-camera-far={140} />
+      <primitive object={target} />
+      <hemisphereLight ref={env} args={['#ffffff', '#6f6a60', 0.2]} />
+      <group ref={rig} rotation-order="YZX">
+        <AtrAircraft ref={plane} sun={world.U.uSunDir.value} sunColour={world.U.uSunCol.value} />
+      </group>
+      <group ref={apron}><Tarmac /></group>
+    </>
+  );
+}
+
+function Stage({ world }: { world: World }) {
+  const { gl, scene, size } = useThree(), dpr = useThree((s) => s.viewport.dpr), hangar = useMemo(() => new THREE.Scene(), []), director = useMemo(() => new Director(world), [world]), hud = useMemo(() => new Hud(director, world), [director, world]);
+  const cam = useMemo(() => new THREE.PerspectiveCamera(30, 1, 1, 3000), []), cam2 = useMemo(() => new THREE.PerspectiveCamera(30, 1, 0.3, 6000), []), v = useMemo(() => new THREE.Vector3(), []);
+  const rig = useRef<THREE.Group>(null), plane = useRef<AircraftHandle>(null), apron = useRef<THREE.Group>(null), sun = useRef<THREE.DirectionalLight>(null), sky = useRef<THREE.HemisphereLight>(null), wind = useRef(0), shown = useRef(false);
+
+  // Two scenes, one lens: mountains in kilometres first, then the aircraft in metres over them.
+  const post = useMemo(() => {
+    if (quality.low) return null;
+    const c = new EffectComposer(gl, { frameBufferType: THREE.HalfFloatType, multisampling: Math.min(4, gl.capabilities.maxSamples) }), near = new RenderPass(hangar, cam2); near.clear = false; near.ignoreBackground = true;
+    const bloom = new BloomEffect({ mipmapBlur: true, luminanceThreshold: 1.1, luminanceSmoothing: 0.08, intensity: 0.85, radius: 0.68 }), tone = new ToneMappingEffect({ mode: ToneMappingMode.AGX }), edge = new VignetteEffect({ offset: 0.3, darkness: 0.3 });
+    c.addPass(new RenderPass(scene, cam)); c.addPass(new ClearPass(false, true, false)); c.addPass(near); const last = new EffectPass(cam, bloom, tone, new LookEffect(), edge); c.addPass(last); return { c, near, edge };
+  }, [gl, scene, hangar, cam, cam2]);
+  useEffect(() => { gl.toneMapping = post ? THREE.NoToneMapping : THREE.AgXToneMapping; gl.toneMappingExposure = EXPOSURE; gl.domElement.classList.toggle('graded', !post); return () => post?.c.dispose(); }, [gl, post]);
+  useEffect(() => { post?.c.setSize(size.width, size.height); }, [post, size, dpr]);
+  useEffect(() => { hud.measure(); const m = () => hud.measure(); addEventListener('resize', m); const o = new ResizeObserver(m); o.observe(document.body); return () => { removeEventListener('resize', m); o.disconnect(); hud.dispose(); }; }, [hud]);
+  useEffect(() => () => { hangar.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); ([] as THREE.Material[]).concat(m.material).forEach((q) => q.dispose()); } }); hangar.environment?.dispose(); useGLTF.clear(FILES.aircraft); }, [hangar]);
+
+  useFrame((_, raw) => {
+    const dt = clamp(raw, 0.001, 0.05), U = world.U; hud.chrome(); const o = director.step(dt); if (!o) return; const { W, H } = director.L;
+    U.uEx.value = o.ex; U.uMap.value = clamp(o.map * 1.6 - 0.6); U.uCloud.value = o.cloud; U.uT.value = director.t; if (!quality.still) wind.current += (director.chapter === 'climb' ? (getRoute().side === 'left' ? 0.1 : -0.1) : 0.05) * dt; U.uWind.value.set(wind.current, 0);
+
+    const ce = Math.cos(o.el); v.set(Math.sin(o.az) * ce, Math.sin(o.el), Math.cos(o.az) * ce); cam.position.copy(o.T).addScaledVector(v, o.D); cam.lookAt(o.T);
+    if (o.D < 1 && director.chapter !== 'ground') { const g = world.heightAt(cam.position.x / KX + LON0, LAT0 - cam.position.z / KZ) * o.ex + 0.3; if (cam.position.y < g) cam.position.y = g; }
+    cam.fov = o.fov; cam.aspect = W / H; cam.near = clamp(o.D * 0.05, 0.4, 60); cam.far = Math.max(520, o.D * 3.2); cam.setViewOffset(W, H, -o.sx * W, o.sy * H, W, H); cam.updateMatrixWorld();
+    cam2.fov = cam.fov; cam2.aspect = cam.aspect; cam2.quaternion.copy(cam.quaternion); cam2.position.copy(cam.position).sub(o.P).divideScalar(o.S);
+    if (apron.current) { director.apron(o, apron.current.position); contact.uAt.value.set(-apron.current.position.x, -apron.current.position.z); contact.uYaw.value = o.yaw; contact.uOn.value = clamp(1 + apron.current.position.y / 5); apron.current.visible = o.S < 0.0011 && director.p === 0 && apron.current.position.y > -900 && director.chapter !== 'map'; const top = apron.current.position.y + GROUND + 0.55; if (apron.current.visible && cam2.position.y < top) cam2.position.y = top; }
+    const reach = cam2.position.length(), onApron = !!apron.current?.visible; cam2.near = onApron ? 0.4 : Math.max(0.3, reach - 40); cam2.far = onApron ? 5000 : reach + 60; cam2.setViewOffset(W, H, -o.sx * W, o.sy * H, W, H); cam2.updateMatrixWorld();
+
+    rig.current?.rotation.set(o.roll, o.yaw, o.pitch); plane.current?.update({ time: director.t, throttle: o.throttle, gear: o.gear, landing: o.landing, dusk: director.dusk }, dt);
+    if (sun.current) { const c = U.uSunCol.value, m = Math.max(c.r, c.g, c.b); sun.current.color.copy(c).multiplyScalar(1 / m); sun.current.intensity = m * Math.PI * 0.80; sun.current.position.copy(U.uSunDir.value).multiplyScalar(70); }
+    if (sky.current) { sky.current.color.copy(U.uAmb.value).multiplyScalar(1 / RADIANCE); sky.current.intensity = 0.16; }
+    hangar.environmentIntensity = 0.62; (hangar.fog as THREE.FogExp2 | null)?.color.copy(U.uFog.value);
+
+    world.view(o.D > 160, cam.position); hud.frame(o, cam, dt);
+    if (post) { post.near.enabled = o.show; post.c.render(dt); } else { gl.autoClear = false; gl.clear(); gl.render(scene, cam); if (o.show) { gl.clearDepth(); gl.render(hangar, cam2); } }
+    if (!shown.current) { shown.current = true; document.body.classList.add('ready'); (window as { __ready?: boolean }).__ready = true; }
+  }, 1);
+
+  return (<><Routes director={director} />{createPortal(<Hangar world={world} director={director} rig={rig} plane={plane} apron={apron} sun={sun} env={sky} />, hangar)}</>);
+}
+
+export default function BuddhaScene() {
+  const [world, setWorld] = useState<World>(), [scale, setScale] = useState(1), ready = useCallback((w: World) => setWorld(w), []);
+  const max = Math.min(quality.dpr[1], devicePixelRatio || 1) * (quality.low ? 0.8 : 1);
+  return (
+    <Canvas id="sky" aria-hidden dpr={scale === 1 && !quality.low ? quality.dpr : Math.max(0.75, max * scale)} shadows="percentage" gl={{ antialias: quality.low, alpha: false, powerPreference: 'high-performance' }} onCreated={({ gl }) => { gl.info.autoReset = true; }}>
+      <PerformanceMonitor flipflops={3} onDecline={() => setScale((s) => Math.max(0.45, s * 0.82))} onFallback={() => setScale(0.55)} />
+      <Suspense fallback={null}><HimalayaTerrain onReady={ready} /></Suspense>
+      {world && <Suspense fallback={null}><Stage world={world} /></Suspense>}
+    </Canvas>
+  );
+}
+useGLTF.preload(FILES.aircraft, false, false, withDraco as never);

@@ -1,0 +1,11 @@
+{
+  "version": "2.0.0",
+  "inputs": [{ "id": "blender", "type": "promptString", "description": "Full path to blender.exe", "default": "C:\\Program Files\\Blender Foundation\\Blender 4.5\\blender.exe" }],
+  "tasks": [
+    { "label": "Install", "type": "npm", "script": "install", "problemMatcher": [] },
+    { "label": "Run the site", "type": "npm", "script": "dev", "isBackground": true, "problemMatcher": [], "group": { "kind": "build", "isDefault": true } },
+    { "label": "Make the double-click version", "type": "npm", "script": "offline", "problemMatcher": [] },
+    { "label": "Blender 1: apply materials and light", "type": "process", "command": "${input:blender}", "args": ["-b", "blender/atr72_source.blend", "-P", "blender/realistic_atr_shaders.py", "--", "--save", "blender/atr72_lookdev.blend"], "problemMatcher": [] },
+    { "label": "Blender 2: bake and export the GLB", "type": "process", "command": "${input:blender}", "args": ["-b", "blender/atr72_lookdev.blend", "-P", "blender/bake_for_web.py"], "problemMatcher": [] }
+  ]
+}

@@ -1,0 +1,6 @@
+node_modules
+dist
+dist-offline
+*.blend1
+__pycache__
+Buddha Air 3D.html

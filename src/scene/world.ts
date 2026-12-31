@@ -1,0 +1,250 @@
+// The terrain, sky and cloud of Nepal as shaders. 1 unit = 1 km, x = east, z = south.
+// Elevation is Copernicus data; the sky occlusion and mountain shadows were ray traced in Blender (blender/bake_for_web.py).
+import * as THREE from 'three';
+import { BORDER } from '../data/border';
+import { resolve, url } from '../lib/assets';
+import { clamp } from '../lib/maths';
+
+export const LON0 = 85.36, LAT0 = 27.7, KX = 98.29, KZ = 110.85;
+export const wx = (lon: number) => (lon - LON0) * KX;
+export const wz = (lat: number) => (LAT0 - lat) * KZ;
+
+export type Box = [number, number, number, number]; // west, south, east, north
+interface Grid { w: number; h: number; min: number; step: number; bbox: Box }
+
+async function unpack(name: string, t: Grid) {
+  const res = await fetch(resolve(url(`/terrain/${name}.bin`)));
+  // some servers unzip .bin files on the way; check for the gzip mark before unzipping
+  const raw = new Uint8Array(await res.arrayBuffer());
+  const buf = raw[0] === 0x1f && raw[1] === 0x8b ? new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()) : raw;
+  const { w, h, min, step } = t, n = w * h, out = new Float32Array(n), row = new Int32Array(w);
+  for (let j = 0, i = 0; j < h; j++) {
+    let run = 0;
+    for (let x = 0; x < w; x++, i++) { const z = buf[i] | (buf[i + n] << 8); run += (z >>> 1) ^ -(z & 1); row[x] += run; out[i] = (row[x] * step + min) / 1000; }
+  }
+  return out;
+}
+
+// height, slope east, slope south, openness -> half-float texture with mipmaps
+function heightTexture(h: Float32Array, t: Grid) {
+  const { w, h: H, bbox } = t, n = w * H;
+  const dx = (bbox[2] - bbox[0]) * KX / w, dz = (bbox[3] - bbox[1]) * KZ / H;
+  const blur = new Float32Array(n), tmp = new Float32Array(n), R = Math.max(2, Math.round(2.2 / dx));
+  for (let j = 0; j < H; j++) { let s = 0; const o = j * w; for (let x = -R; x < w; x++) { s += h[o + Math.min(w - 1, x + R)]; if (x - R - 1 >= -R) s -= h[o + Math.max(0, x - R - 1)]; if (x >= 0) tmp[o + x] = s / Math.min(2 * R + 1, x + R + 1); } }
+  for (let x = 0; x < w; x++) { let s = 0; for (let j = -R; j < H; j++) { s += tmp[Math.min(H - 1, j + R) * w + x]; if (j - R - 1 >= -R) s -= tmp[Math.max(0, j - R - 1) * w + x]; if (j >= 0) blur[j * w + x] = s / Math.min(2 * R + 1, j + R + 1); } }
+  const d = new Uint16Array(n * 4), hf = THREE.DataUtils.toHalfFloat;
+  for (let j = 0, i = 0; j < H; j++) for (let x = 0; x < w; x++, i++) {
+    const l = h[x ? i - 1 : i], r = h[x < w - 1 ? i + 1 : i], u = h[j ? i - w : i], b = h[j < H - 1 ? i + w : i];
+    d[i * 4] = hf(h[i]); d[i * 4 + 1] = hf((r - l) / (2 * dx)); d[i * 4 + 2] = hf((b - u) / (2 * dz));
+    d[i * 4 + 3] = hf(Math.min(1, Math.max(0, 0.62 + (h[i] - blur[i]) * 0.75)));
+  }
+  const tex = new THREE.DataTexture(d, w, H, THREE.RGBAFormat, THREE.HalfFloatType);
+  tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter; tex.generateMipmaps = true; tex.anisotropy = 8; tex.needsUpdate = true;
+  return tex;
+}
+
+function noiseTexture(n = 512) { // tiling value noise: R broad, G medium, B fine, A billow
+  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const oct = (p: number) => {
+    const g = Float32Array.from({ length: p * p }, rnd), o = new Float32Array(n * n);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const fx = x / n * p, fy = y / n * p, ix = fx | 0, iy = fy | 0; let a = fx - ix, b = fy - iy;
+      a = a * a * a * (a * (a * 6 - 15) + 10); b = b * b * b * (b * (b * 6 - 15) + 10);
+      const X = (ix + 1) % p, Y = (iy + 1) % p;
+      o[y * n + x] = (g[iy * p + ix] * (1 - a) + g[iy * p + X] * a) * (1 - b) + (g[Y * p + ix] * (1 - a) + g[Y * p + X] * a) * b;
+    }
+    return o;
+  };
+  const o = [4, 8, 16, 32, 64, 128].map(oct), d = new Uint8Array(n * n * 4);
+  for (let i = 0; i < n * n; i++) {
+    const r = o[0][i] * 0.5 + o[1][i] * 0.27 + o[2][i] * 0.13 + o[3][i] * 0.07 + o[4][i] * 0.03;
+    const g = o[2][i] * 0.5 + o[3][i] * 0.27 + o[4][i] * 0.15 + o[5][i] * 0.08;
+    const b = o[4][i] * 0.6 + o[5][i] * 0.4;
+    const q = (k: number, v: number) => k * (1 - Math.abs(2 * v - 1));
+    const a = q(0.5, o[1][i]) + q(0.27, o[2][i]) + q(0.15, o[3][i]) + q(0.08, o[4][i]);
+    d[i * 4] = r * 255; d[i * 4 + 1] = g * 255; d[i * 4 + 2] = b * 255; d[i * 4 + 3] = a * 255;
+  }
+  const t = new THREE.DataTexture(d, n, n); t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t;
+}
+
+function borderTexture(bbox: Box) {
+  const W = 2048, H = Math.round(W * (bbox[3] - bbox[1]) * KZ / ((bbox[2] - bbox[0]) * KX)), k = document.createElement('canvas');
+  k.width = W; k.height = H; const c = k.getContext('2d')!;
+  c.fillStyle = '#000'; c.fillRect(0, 0, W, H); c.beginPath();
+  BORDER.forEach(([lo, la], i) => { const x = (lo - bbox[0]) / (bbox[2] - bbox[0]) * W, y = (bbox[3] - la) / (bbox[3] - bbox[1]) * H; i ? c.lineTo(x, y) : c.moveTo(x, y); });
+  c.closePath(); c.fillStyle = '#f00'; c.fill(); c.globalCompositeOperation = 'lighter'; c.strokeStyle = '#0f0'; c.lineWidth = 2.6; c.lineJoin = 'round'; c.stroke();
+  const t = new THREE.CanvasTexture(k); t.flipY = false; t.anisotropy = 8; return t;
+}
+
+const SAMPLE = /* glsl */`
+  uniform sampler2D tN, tF; uniform vec4 bN, bF; // bounds: xmin, zmin, xmax, zmax
+  vec2 uvIn(vec4 b, vec2 p){ return (p-b.xy)/(b.zw-b.xy); }
+  float inF(vec2 p){ vec2 u=uvIn(bF,p); vec2 e=min(u,1.-u)*(bF.zw-bF.xy); return smoothstep(0.,4.,min(e.x,e.y)); }
+  vec4 land(vec2 p){ vec4 a=texture2D(tN,uvIn(bN,p)); float m=inF(p); return m>0.?mix(a,texture2D(tF,uvIn(bF,p)),m):a; }
+`;
+const AIR = /* glsl */`
+  uniform vec3 uSunDir,uSunCol,uZenith,uHorizon,uFog,uGlow; uniform float uFogD,uFogH,uEx;
+  vec3 skyCol(vec3 d){
+    float y=max(d.y,0.); vec3 c=mix(uHorizon,uHorizon*.22+vec3(.40,.55,.80)*.62,smoothstep(0.,.13,y)); c=mix(c,uZenith,1.-exp(-max(y-.035,0.)*5.5));
+    float s=max(dot(d,uSunDir),0.); float low=exp(-y*11.);
+    c+=uGlow*(pow(s,4.)*.35*low+pow(s,28.)*.45+pow(s,900.)*4.);
+    return mix(c,uFog+uGlow*pow(s,4.)*.3,smoothstep(.02,-.06,d.y)*.9);
+  }
+  vec3 air(vec3 col,vec3 pos,vec3 cam){
+    vec3 v=pos-cam; float d=length(v); v/=d; float H=uFogH*uEx;
+    float a=max(cam.y,0.)/H,b=max(pos.y,0.)/H; float k=abs(a-b)<1e-3?exp(-a):(exp(-min(a,b))-exp(-max(a,b)))/abs(a-b);
+    float f=1.-exp(-d*uFogD*(k+.06)); float s=pow(max(dot(v,uSunDir),0.),4.);
+    return mix(col,uFog+uGlow*s*.35,clamp(f,0.,1.));
+  }
+`;
+
+export type World = Awaited<ReturnType<typeof buildWorld>>;
+export type Range = 'annapurna' | 'range';
+
+export async function buildWorld({ low = false } = {}) {
+  const T = (await (await fetch(resolve(url('/terrain/meta.json')))).json()) as Record<'nepal' | Range, Grid>;
+  const [hN, hA, hE] = await Promise.all((['nepal', 'annapurna', 'range'] as const).map((n) => unpack(n, T[n])));
+  const tex = (p: string) => new Promise<THREE.Texture>((ok, no) => new THREE.TextureLoader().load(url(p), ok, undefined, no));
+  const [ground, lightA, lightE] = await Promise.all(['/terrain/ground.webp', '/terrain/light_annapurna.webp', '/terrain/light_range.webp'].map(tex));
+  for (const t of [lightA, lightE]) { t.flipY = false; t.anisotropy = 4; t.needsUpdate = true; }
+  const box = (b: Box) => new THREE.Vector4(wx(b[0]), wz(b[3]), wx(b[2]), wz(b[1]));
+  const bN = box(T.nepal.bbox), noise = noiseTexture();
+  const fine = { annapurna: { t: heightTexture(hA, T.annapurna), b: box(T.annapurna.bbox), l: lightA }, range: { t: heightTexture(hE, T.range), b: box(T.range.bbox), l: lightE } };
+  ground.colorSpace = THREE.SRGBColorSpace; ground.flipY = false; ground.anisotropy = 8; ground.needsUpdate = true;
+
+  const U = {
+    tN: { value: heightTexture(hN, T.nepal) }, tF: { value: fine.annapurna.t }, bN: { value: bN }, bF: { value: fine.annapurna.b }, tL: { value: fine.annapurna.l }, uSunPick: { value: 0 },
+    tG: { value: ground }, tB: { value: borderTexture(T.nepal.bbox) }, tZ: { value: noise },
+    uSunDir: { value: new THREE.Vector3(1, 0.3, 0.4).normalize() }, uSunCol: { value: new THREE.Color() }, uZenith: { value: new THREE.Color() }, uHorizon: { value: new THREE.Color() },
+    uFog: { value: new THREE.Color() }, uGlow: { value: new THREE.Color() }, uAmb: { value: new THREE.Color() },
+    uFogD: { value: 0.01 }, uFogH: { value: 1.6 }, uEx: { value: 1.6 }, uShade: { value: new THREE.Vector2(0, 1) }, uMap: { value: 0 }, uT: { value: 0 }, uCloud: { value: 1 }, uHole: { value: 0 }, uWind: { value: new THREE.Vector2() },
+  };
+  const scene = new THREE.Scene();
+
+  // sky
+  const skyMat = new THREE.ShaderMaterial({
+    uniforms: U, side: THREE.BackSide, depthTest: false, depthWrite: false,
+    vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*position*100.,1.);}',
+    fragmentShader: `varying vec3 d;${AIR} void main(){gl_FragColor=vec4(skyCol(normalize(d)),1.);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+      }`,
+  });
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), skyMat); sky.frustumCulled = false; sky.renderOrder = -10; scene.add(sky);
+
+  // land
+  const landMat = (hole: boolean) => new THREE.ShaderMaterial({
+    uniforms: U, defines: (hole ? { HOLE: 1 } : {}) as Record<string, number>,
+    vertexShader: `varying vec3 vP; varying vec4 vL; ${SAMPLE} uniform float uEx;
+      void main(){ vec4 w=modelMatrix*vec4(position,1.); vL=land(w.xz); w.y=vL.x*uEx; vP=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
+    fragmentShader: `varying vec3 vP; varying vec4 vL; ${SAMPLE} ${AIR}
+      uniform sampler2D tG,tB,tZ,tL; uniform float uSunPick; uniform vec3 uAmb; uniform vec2 uShade; uniform float uMap,uHole;
+      void main(){
+        #ifdef HOLE
+          if(uHole>.5){ vec2 q=uvIn(bF,vP.xz); if(q.x>.004&&q.y>.004&&q.x<.996&&q.y<.996) discard; }
+        #endif
+        vec4 L=land(vP.xz); vec2 uvn=uvIn(bN,vP.xz); float dist=length(vP-cameraPosition);
+        vec4 z1=texture2D(tZ,vP.xz*.043), z2=texture2D(tZ,vP.xz*.31), z3=texture2D(tZ,vP.xz*1.7);
+        float near=exp(-dist*.013), slope=length(L.yz);
+        // break up the sampled slopes with fine ridging where the ground is steep
+        vec2 dn=(vec2(z2.g-.5,z2.r-.5)*.55+vec2(z3.g-.5,z3.b-.5)*.6*near)*min(slope+.12,1.1)*(1.-uMap*.75)*1.75; vec4 z4=texture2D(tZ,vP.xz*.83+.37); dn+=(vec2(z4.b,z4.g)-.5)*.42*near*(1.-uMap)*min(slope+.1,.9);
+        vec2 sl=(L.yz+dn)*uEx; vec3 N=normalize(vec3(-sl.x,1.,-sl.y));
+        vec3 g=texture2D(tG,uvn).rgb; float lum=dot(g,vec3(.3,.6,.1));
+        g=mix(vec3(lum),g,mix(1.05,.8,uMap))*mix(1.6,1.5,uMap)+vec3(.008,.012,.007);
+        vec3 forest=mix(vec3(.016,.031,.022),vec3(.050,.064,.038),z1.g*.7+z2.g*.5);
+        float mid=smoothstep(.25,.7,L.x)*(1.-smoothstep(3.3,4.3,L.x));
+        vec3 alb=mix(g,forest*1.25+g*.35,mid*.6);
+        vec3 rock=mix(vec3(.075,.068,.07),vec3(.215,.19,.175),z2.r*.7+z3.g*.4);
+        float rk=smoothstep(3.6,4.7,L.x+(z1.r-.5)*.9)*smoothstep(.12,.55,slope+z2.g*.25);
+        { // terraces and clearings among the trees
+          float open=smoothstep(.52,.66,z4.g*.55+z2.r*.45)*mid*(1.-smoothstep(1.9,2.6,L.x)); alb=mix(alb,vec3(.115,.105,.058),open*.6*(1.-uMap*.6));
+          alb*=mix(1.,.48+1.04*(z4.b*.5+z3.g*.5),mid*(1.-uMap*.8)*(.35+.65*near)); }
+        rock*=mix(.6,1.3,z4.b*.6+z3.b*.4);
+        alb=mix(alb,rock,rk);
+        float dry=smoothstep(12.,60.,(-111.+.346*vP.x)-vP.z); // north of the crest it hardly snows
+        float line=mix(5.05,5.85,dry)+(z1.g-.5)*.8;
+        float sn=smoothstep(line,line+.75,L.x+(z2.g-.5)*.7-max(slope-.75,0.)*.95);
+        sn*=1.-smoothstep(.95,1.7,slope+(z3.g-.5)*.8*near+(z2.b-.5)*.5)*.75;
+        alb=mix(alb,vec3(.80,.85,.93),sn);
+        float ndl=max(dot(N,uSunDir),0.);
+        float reach=smoothstep(uShade.x,uShade.y,vP.y/uEx+(z1.r-.5)*.6);
+        float ao=mix(.42,1.18,L.w), shade=1.;
+        float mf=inF(vP.xz)*(1.-uMap); if(mf>0.){ vec3 bk=texture2D(tL,uvIn(bF,vP.xz)).rgb; ao=mix(ao,.22+.95*bk.r,mf); shade=mix(1.,smoothstep(.06,.8,mix(bk.g,bk.b,uSunPick)),mf); }
+        vec3 lit=uSunCol*ndl*reach*shade*mix(1.,ao,.35)+uAmb*(.55+.45*N.y)*ao+uSunCol*.045*reach;
+        vec3 col=alb*lit;
+        // map view: Nepal in colour, neighbours pale
+        vec3 b=texture2D(tB,uvn).rgb; float inside=smoothstep(.35,.65,b.r);
+        vec3 pale=mix(vec3(dot(col,vec3(.33))),uFog,.8);
+        col=mix(col,mix(pale,col*1.12,inside),uMap);
+        col=mix(col,vec3(1.),b.g*uMap*.85);
+        col=air(col,vP,cameraPosition);
+        vec2 e=min(uvn,1.-uvn)*(bN.zw-bN.xy); float edge=smoothstep(0.,60.,min(e.x,e.y));
+        col=mix(uFog,col,edge);
+        gl_FragColor=vec4(col,1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const patch = (b: THREE.Vector4, nx: number, nz: number, mat: THREE.Material) => {
+    const g = new THREE.PlaneGeometry(b.z - b.x, b.w - b.y, nx, nz); g.rotateX(-Math.PI / 2); g.translate((b.x + b.z) / 2, 0, (b.y + b.w) / 2);
+    const m = new THREE.Mesh(g, mat); m.frustumCulled = false; scene.add(m); return m;
+  };
+  const wide = patch(bN, low ? 580 : 870, low ? 306 : 460, landMat(true));
+  const coarse = patch(bN, 420, 222, wide.material);
+  const solid = landMat(false);
+  const near = { annapurna: patch(fine.annapurna.b, low ? 460 : 919, low ? 310 : 619, solid), range: patch(fine.range.b, low ? 600 : 1000, low ? 337 : 560, solid) };
+
+  // cloud lying in the valleys: stacked sheets that thin out with height and stop at the hillsides
+  const N = low ? 8 : 14, clouds = new THREE.Group(), cg = new THREE.PlaneGeometry(420, 420, 1, 1); cg.rotateX(-Math.PI / 2);
+  for (let i = 0; i < N; i++) {
+    const k = i / (N - 1);
+    const m = new THREE.Mesh(cg, new THREE.ShaderMaterial({
+      uniforms: { ...U, uK: { value: k }, uY: { value: 2.0 + k * 1.35 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      vertexShader: `varying vec3 vP; uniform float uEx,uY; void main(){ vec4 w=modelMatrix*vec4(position,1.); w.y=uY*uEx; vP=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
+      fragmentShader: `varying vec3 vP; ${SAMPLE} ${AIR} uniform sampler2D tZ; uniform float uK,uY,uT,uCloud; uniform vec2 uWind; uniform vec3 uAmb;
+        float den(vec2 p){ vec2 q=p+uWind; return texture2D(tZ,q*.0105,2.2).r*.6+texture2D(tZ,q*.019+.3,2.2).a*.24+texture2D(tZ,q*.041+.6,1.6).r*.16; }
+        void main(){
+          float n=den(vP.xz), h=land(vP.xz).x; float th=mix(.40,.655,pow(uK,.8));
+          float a=smoothstep(th,th+.1,n)*smoothstep(-.02,.55,uY-h);
+          float d=length(vP-cameraPosition); a*=smoothstep(.012,.08,abs(vP.y-cameraPosition.y)/d); a*=smoothstep(.5,5.,d)*(1.-smoothstep(130.,205.,d))*uCloud;
+          if(a<.004) discard;
+          float l=clamp((n-den(vP.xz+uSunDir.xz*2.2))*5.+.5,0.,1.);
+          vec3 c=mix(uAmb*.95,uAmb*1.05+uSunCol*.3,clamp(l*.55+uK*.62-.12,0.,1.));
+          c=air(c,vP,cameraPosition);
+          gl_FragColor=vec4(c,a*mix(.5,.3,uK));
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    }));
+    m.frustumCulled = false; m.renderOrder = 1 + i; clouds.add(m);
+  }
+  scene.add(clouds);
+
+  const pick = (h: Float32Array, t: Grid, lon: number, lat: number) => {
+    const x = clamp(Math.round((lon - t.bbox[0]) / (t.bbox[2] - t.bbox[0]) * t.w), 0, t.w - 1), y = clamp(Math.round((t.bbox[3] - lat) / (t.bbox[3] - t.bbox[1]) * t.h), 0, t.h - 1); return h[y * t.w + x];
+  };
+  const inside = (b: Box, lon: number, lat: number) => lon > b[0] && lon < b[2] && lat > b[1] && lat < b[3];
+  /** Ground height in km at a place. */
+  const heightAt = (lon: number, lat: number) => (inside(T.annapurna.bbox, lon, lat) ? pick(hA, T.annapurna, lon, lat) : inside(T.range.bbox, lon, lat) ? pick(hE, T.range, lon, lat) : pick(hN, T.nepal, lon, lat));
+  /** The highest sample close to a peak's listed position: [lon, lat, km]. */
+  const summit = (lon: number, lat: number) => { let best = [lon, lat, -1]; for (let a = -0.02; a <= 0.02; a += 0.0014) for (let b = -0.02; b <= 0.02; b += 0.0014) { const h = heightAt(lon + a, lat + b); if (h > best[2]) best = [lon + a, lat + b, h]; } return best; };
+
+  let active: Range = 'annapurna';
+  return {
+    scene, U, sky, clouds, heightAt, summit,
+    /** Which detailed block of mountains is in play. */
+    use(r: Range) { if (r === active) return; active = r; U.tF.value = fine[r].t; U.bF.value = fine[r].b; U.tL.value = fine[r].l; },
+    view(isMap: boolean, cam: THREE.Vector3) {
+      wide.visible = isMap; coarse.visible = !isMap; U.uHole.value = isMap ? 0 : 1; near.annapurna.visible = !isMap && active === 'annapurna'; near.range.visible = !isMap && active === 'range';
+      clouds.visible = U.uCloud.value > 0.01; clouds.position.set(cam.x, 0, cam.z);
+      const y = cam.y / U.uEx.value; // draw the sheets back to front from either side
+      for (const m of clouds.children as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>[]) m.renderOrder = 20 - Math.abs(m.material.uniforms.uY.value - y) * 4;
+    },
+    dispose() {
+      scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); ([] as THREE.Material[]).concat(m.material).forEach((q) => q.dispose()); } });
+      for (const u of Object.values(U)) if ((u.value as THREE.Texture)?.isTexture) (u.value as THREE.Texture).dispose();
+      for (const f of Object.values(fine)) { f.t.dispose(); f.l.dispose(); }
+    },
+  };
+}

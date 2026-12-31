@@ -1,0 +1,21 @@
+{
+ "triangles": 89666,
+ "megabytes": 1.52,
+ "meshes": [
+  "Airframe",
+  "Beacon",
+  "Beacon_Belly",
+  "Cabin_Glass",
+  "Gear_Front",
+  "Gear_Left",
+  "Gear_Right",
+  "Lamps",
+  "Nav_Green",
+  "Nav_Red",
+  "Prop_Left_Blades",
+  "Prop_Left_Blur",
+  "Prop_Right_Blades",
+  "Prop_Right_Blur",
+  "Strobe_Tail"
+ ]
+}

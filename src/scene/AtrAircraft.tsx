@@ -1,0 +1,115 @@
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from 'react';
+import { useGLTF } from '@react-three/drei';
+import * as THREE from 'three';
+import { FILES, withDraco } from '../lib/assets';
+import { clamp, ease, span } from '../lib/maths';
+import { quality } from '../lib/quality';
+
+export interface AircraftState {
+  time: number;
+  /** 0 idle on the stand, 1 climb power. */
+  throttle: number;
+  /** 0 gear up, 1 gear down. */
+  gear: number;
+  /** 0 off, 1 full landing and taxi lights. */
+  landing: number;
+  /** How bright lamps and cabin should read: 1 at dusk, lower in full daylight. */
+  dusk: number;
+}
+export interface AircraftHandle { update(s: AircraftState, dt: number): void }
+
+const mesh = (o: THREE.Object3D) => o as THREE.Mesh<THREE.BufferGeometry, THREE.MeshPhysicalMaterial>;
+/** Meshes below a named node: a glTF node with several materials becomes a group. */
+const meshes = (o?: THREE.Object3D) => { const l: ReturnType<typeof mesh>[] = []; o?.traverse((m) => (m as THREE.Mesh).isMesh && l.push(mesh(m))); return l; };
+
+const DISC = {
+  vertexShader: '#include <common>\n#include <logdepthbuf_pars_vertex>\nvarying vec2 p; varying vec3 n, v; void main(){ p=vec2(position.y,position.z); vec4 w=modelMatrix*vec4(position,1.); n=normalize(mat3(modelMatrix)*vec3(1.,0.,0.)); v=normalize(cameraPosition-w.xyz); gl_Position=projectionMatrix*viewMatrix*w; }',
+  fragmentShader: `varying vec2 p; varying vec3 n, v; uniform float uSpin,uOn,uGlint; uniform vec3 uSun,uSunCol;
+    void main(){
+      float r=length(p)/1.985, a=atan(p.y,p.x);
+      // six soft lobes: what a shutter sees of a six-blade propeller
+      float lobes=pow(.5+.5*cos(a*6.+uSpin),2.2);
+      float body=smoothstep(.13,.24,r)*(1.-smoothstep(.985,1.,r));
+      float tip=smoothstep(.925,.94,r)*(1.-smoothstep(.985,1.,r));
+      float face=abs(dot(normalize(n),normalize(v)));
+      float al=body*(.14+.32*lobes*(1.-.35*r))*mix(1.5,.85,face)+tip*.05;
+      vec3 c=mix(vec3(.022,.023,.027),vec3(.55,.36,.05),tip*.4);
+      // sun catching the blades as two faint wedges
+      float g=pow(abs(dot(normalize(vec3(0.,p)),normalize(vec3(0.,uSun.yz)))),26.)*uGlint;
+      gl_FragColor=vec4(c+uSunCol*g*.16*body,clamp(al+g*.10*body,0.,1.)*uOn);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+};
+const CONE = {
+  vertexShader: 'varying float k; varying vec3 n, v; void main(){ k=uv.y; vec4 w=modelMatrix*vec4(position,1.); n=normalize(mat3(modelMatrix)*normal); v=normalize(cameraPosition-w.xyz); gl_Position=projectionMatrix*viewMatrix*w; }',
+  fragmentShader: `varying float k; varying vec3 n, v; uniform float uOn; uniform vec3 uCol;
+    void main(){ float edge=pow(abs(dot(normalize(n),normalize(v))),1.7); float fall=pow(k,2.4); gl_FragColor=vec4(uCol*edge*fall*uOn,1.); }`,
+};
+
+/** The ATR 72-600 baked from Blender. Its own scene is in metres: nose +x, right wing +z. */
+export const AtrAircraft = forwardRef<AircraftHandle, { sun: THREE.Vector3; sunColour: THREE.Color }>(function AtrAircraft({ sun, sunColour }, ref) {
+  const { scene } = useGLTF(FILES.aircraft, false, false, withDraco as never);
+  const spin = useRef(0);
+
+  const kit = useMemo(() => {
+    const get = (n: string) => scene.getObjectByName(n);
+    scene.traverse((o) => { const m = mesh(o); if (m.isMesh) { m.castShadow = m.receiveShadow = true; m.frustumCulled = false; for (const t of [m.material.map, m.material.normalMap, m.material.roughnessMap]) if (t) t.anisotropy = 8; m.material.envMapIntensity = 1; } });
+    // two-stage propellers
+    const prop = (['Left', 'Right'] as const).map((s) => {
+      const blades = get(`Prop_${s}_Blades`)!, blur = meshes(get(`Prop_${s}_Blur`))[0];
+      const list = meshes(blades).map((m) => { m.material = m.material.clone(); return m; });
+      const disc = new THREE.ShaderMaterial({ ...DISC, transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uSpin: { value: 0 }, uOn: { value: 0 }, uGlint: { value: 1 }, uSun: { value: sun }, uSunCol: { value: sunColour } } });
+      blur.material = disc as never; blur.castShadow = blur.receiveShadow = false; blur.renderOrder = 6;
+      return { blades, list, blur, disc };
+    });
+    const lamp = (n: string) => { const l = meshes(get(n)).map((m) => { m.material = m.material.clone(); m.castShadow = false; return m.material; }); return (power: number) => l.forEach((m) => { m.emissiveIntensity = power; }); };
+    const gear = (['Gear_Front', 'Gear_Left', 'Gear_Right'] as const).map((n) => { const o = get(n)!; return { o, base: o.quaternion.clone() }; });
+    const glass = meshes(get('Cabin_Glass')).map((m) => m.material);
+    return { prop, gear, glass, red: lamp('Nav_Red'), green: lamp('Nav_Green'), beacon: lamp('Beacon'), belly: lamp('Beacon_Belly'), strobe: lamp('Strobe_Tail'), lamps: lamp('Lamps') };
+  }, [scene, sun, sunColour]);
+
+  // volumetric cones: open-ended, brightest at the lamp
+  const cone = useMemo(() => new THREE.ShaderMaterial({ ...CONE, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { uOn: { value: 0 }, uCol: { value: new THREE.Color('#ffe9c8').multiplyScalar(0.085) } } }), []);
+  const beam = useMemo(() => { const g = new THREE.CylinderGeometry(0.07, 2.5, 20, 40, 1, true); g.translate(0, -10, 0); g.rotateZ(Math.PI / 2); return g; }, []); // opens towards +x
+  const pool = useRef<THREE.SpotLight>(null), wash = useRef<THREE.PointLight>(null), aim = useMemo(() => { const o = new THREE.Object3D(); o.position.set(26, -2.6, 0); return o; }, []);
+  const beams = useRef<THREE.Group>(null);
+
+  useImperativeHandle(ref, () => ({
+    update({ time, throttle, gear, landing, dusk }, dt) {
+      // stage one: crisp blades at idle. Stage two: the blurred disc as power comes up.
+      const rps = quality.still ? 0 : 0.55 + throttle * 15; spin.current = (spin.current + rps * dt * Math.PI * 2) % (Math.PI * 2);
+      const disc = ease(span(throttle, 0.12, 0.55)), solid = 1 - ease(span(throttle, 0.22, 0.7));
+      for (const [i, p] of kit.prop.entries()) {
+        p.blades.rotation.x = -spin.current - i * 0.4; p.blur.visible = disc > 0.01; p.disc.uniforms.uOn.value = disc; p.disc.uniforms.uSpin.value = quality.still ? 0.4 : time * 7.3 + i;
+        for (const m of p.list) { const hub = /Paint/.test(m.material.name); m.visible = hub || solid > 0.01; if (!hub) { m.material.transparent = solid < 0.995; m.material.opacity = solid; m.castShadow = solid > 0.5; } }
+      }
+      // steady port red and starboard green; beacon and strobe flash
+      const flash = (period: number, at: number, len: number) => { const u = (time + at) % period; return quality.still ? 0.35 : u < len ? Math.sin(u / len * Math.PI) : 0; };
+      const b = flash(1.15, 0, 0.17), l = 0.45 + 0.55 * dusk;
+      kit.red(11 * l); kit.green(9 * l); kit.beacon(0.25 + 30 * b * l); kit.belly(0.25 + 30 * flash(1.15, 0.56, 0.17) * l); kit.strobe(0.1 + 34 * Math.max(flash(1.4, 0.3, 0.05), flash(1.4, 0.18, 0.05)) * l); kit.lamps(0.4 + landing * 16);
+      if (wash.current) wash.current.intensity = b * 26 * l * dusk;
+      for (const m of kit.glass) m.emissiveIntensity = 0.03 + 0.12 * dusk;
+      cone.uniforms.uOn.value = landing * (0.35 + 0.65 * dusk); if (beams.current) beams.current.visible = landing > 0.01 && !quality.low;
+      if (pool.current) pool.current.intensity = landing * 420 * dusk;
+      // gear folds away: nose leg forwards, main legs in towards the fuselage
+      const up = ease(1 - clamp(gear)); for (const { o, base } of kit.gear) { o.visible = up < 0.98; o.quaternion.copy(base).multiply(Q.setFromAxisAngle(o.name === 'Gear_Front' ? Z : XA, (o.name === 'Gear_Left' ? -1 : 1) * up * (o.name === 'Gear_Front' ? 1.5 : 1.25))); o.scale.setScalar(1 - 0.25 * up); }
+    },
+  }), [kit, cone]);
+
+  useEffect(() => () => { cone.dispose(); beam.dispose(); for (const p of kit.prop) p.disc.dispose(); }, [kit, cone, beam]);
+
+  return (
+    <group>
+      <primitive object={scene} />
+      <group ref={beams}>
+        {[-1.32, 1.32].map((z) => <mesh key={z} geometry={beam} material={cone} position={[1.7, -1.05, z]} scale={[1, 0.7, 0.7]} rotation={[0, 0, -0.055]} renderOrder={8} />)}
+        <mesh geometry={beam} material={cone} position={[10.2, -1.62, 0]} rotation={[0, 0, -0.03]} scale={[0.6, 0.6, 0.6]} renderOrder={8} />
+      </group>
+      <primitive object={aim} />
+      <spotLight ref={pool} position={[10.3, -1.5, 0]} target={aim} color="#ffe6c2" angle={0.5} penumbra={0.9} distance={46} decay={1.6} intensity={0} />
+      <pointLight ref={wash} position={[-3, 2.1, 0]} color="#ff2a16" distance={16} decay={2} intensity={0} />
+    </group>
+  );
+});
+const Q = new THREE.Quaternion(), Z = new THREE.Vector3(0, 0, 1), XA = new THREE.Vector3(1, 0, 0);
