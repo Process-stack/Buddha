@@ -20,13 +20,21 @@ Add `?q=low` or `?q=high` to the address to force the light or full version. Pho
 | Words | `src/App.tsx` |
 | Colours and layout | `src/styles.css` |
 | Flight times, airports, peaks | `src/data/flights.ts` |
-| Camera moves and light for each chapter | `src/lib/director.ts` |
+| The camera journey and light for each stop | `src/lib/director.ts` |
+| When each title fades in and out | `data-show` in `src/App.tsx` (four points along that stop, 0 to 1) |
+| How long each stop lasts | the heights under "the journey" in `src/styles.css` |
 | Renderer, bloom, vignette, tone mapping | `src/scene/BuddhaScene.tsx` |
 | Propellers, lamps, landing gear | `src/scene/AtrAircraft.tsx` |
-| Mountains, sky, cloud | `src/scene/HimalayaTerrain.tsx`, `src/scene/world.ts` |
+| Mountains and sky | `src/scene/HimalayaTerrain.tsx`, `src/scene/world.ts` |
+| Volume clouds | `src/scene/clouds.ts` |
+| Cabin | `src/scene/Cabin.tsx` |
 | Apron and runway | `src/scene/Tarmac.tsx` |
 
-## Blender (4.2 to 4.5)
+## The journey
+
+Clouds, the aircraft at Pokhara, in through a cabin window, out on the mountain side, along the peaks to Everest, the propeller, take-off into the sunrise, then the route map.
+
+## Blender (tested on 4.5)
 
     blender -b blender/atr72_source.blend  -P blender/realistic_atr_shaders.py -- --save blender/atr72_lookdev.blend
     blender -b blender/atr72_lookdev.blend -P blender/bake_for_web.py
@@ -36,6 +44,7 @@ Add `?q=low` or `?q=high` to the address to force the light or full version. Pho
 | `realistic_atr_shaders.py` | Materials, golden-hour light, Cycles on the GPU if there is one, AgX, and a report of UV maps and missing images. Safe to run again. `--render out.png --apron` makes a still. |
 | `bake_for_web.py` | Bakes base colour, normal and ORM, exports `exports/atr72_realistic.glb` and copies it to `public/models`. `--terrain` also re-bakes the mountain light. |
 | `render_sky_hdr.py` | Renders `public/hdri/himalaya_golden.hdr` from the apron at Pokhara. |
+| `build_cabin.py`, then `export_cabin.py` | Models the cabin, bakes the sunrise into it and writes `public/models/cabin.glb`. |
 | `build_atr72.py` | Builds the aircraft and paints its livery. Needs Pillow in Blender's Python. Skip it if you bring your own mesh. |
 
 To use another ATR mesh, import it, name the moving parts as listed in `HERO` in `bake_for_web.py`, and run the same two commands.

@@ -102,6 +102,7 @@ export const AtrAircraft = forwardRef<AircraftHandle, { sun: THREE.Vector3; sunC
   return (
     <group>
       <primitive object={scene} />
+      <WindowFrame side={1} /><WindowFrame side={-1} />
       <group ref={beams}>
         {[-1.32, 1.32].map((z) => <mesh key={z} geometry={beam} material={cone} position={[1.7, -1.05, z]} scale={[1, 0.7, 0.7]} rotation={[0, 0, -0.055]} renderOrder={8} />)}
         <mesh geometry={beam} material={cone} position={[10.2, -1.62, 0]} rotation={[0, 0, -0.03]} scale={[0.6, 0.6, 0.6]} renderOrder={8} />
@@ -112,4 +113,20 @@ export const AtrAircraft = forwardRef<AircraftHandle, { sun: THREE.Vector3; sunC
     </group>
   );
 });
+/** A crisp frame and pane over the window the camera flies in through; the baked texture is too soft that close. */
+export function WindowFrame({ side }: { side: 1 | -1 }) {
+  const kit = useMemo(() => {
+    const path = (w: number, h: number, r: number) => { const s = new THREE.Shape(), x = w / 2, y = h / 2; s.moveTo(-x + r, -y); s.lineTo(x - r, -y); s.absarc(x - r, -y + r, r, -Math.PI / 2, 0, false); s.lineTo(x, y - r); s.absarc(x - r, y - r, r, 0, Math.PI / 2, false); s.lineTo(-x + r, y); s.absarc(-x + r, y - r, r, Math.PI / 2, Math.PI, false); s.lineTo(-x, -y + r); s.absarc(-x + r, -y + r, r, Math.PI, Math.PI * 1.5, false); return s; };
+    const rim = path(0.43, 0.56, 0.18); rim.holes.push(path(0.30, 0.43, 0.135)); const seal = path(0.312, 0.442, 0.14); seal.holes.push(path(0.272, 0.402, 0.122));
+    return { rim: new THREE.ExtrudeGeometry(rim, { depth: 0.004, bevelEnabled: true, bevelSize: 0.004, bevelThickness: 0.003, bevelSegments: 3, curveSegments: 20 }), seal: new THREE.ExtrudeGeometry(seal, { depth: 0.002, bevelEnabled: true, bevelSize: 0.003, bevelThickness: 0.006, bevelSegments: 3, curveSegments: 20 }), pane: new THREE.ShapeGeometry(path(0.29, 0.42, 0.13), 20) };
+  }, []);
+  useEffect(() => () => Object.values(kit).forEach((g) => g.dispose()), [kit]);
+  return (
+    <group position={[4.985, 0.28, side * 1.418]} rotation={[side > 0 ? -0.19 : 0.19, side > 0 ? 0 : Math.PI, 0]}>
+      <mesh geometry={kit.rim}><meshPhysicalMaterial color="#e9ebee" roughness={0.3} clearcoat={0.6} clearcoatRoughness={0.12} /></mesh>
+      <mesh geometry={kit.seal}><meshStandardMaterial color="#17181b" roughness={0.6} /></mesh>
+      <mesh geometry={kit.pane} position-z={0.004}><meshPhysicalMaterial color="#07090c" roughness={0.04} envMapIntensity={1.1} /></mesh>
+    </group>
+  );
+}
 const Q = new THREE.Quaternion(), Z = new THREE.Vector3(0, 0, 1), XA = new THREE.Vector3(1, 0, 0);

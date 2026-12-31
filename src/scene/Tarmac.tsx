@@ -26,6 +26,7 @@ export function Tarmac() {
         .replace('#include <map_fragment>', `#include <map_fragment>
         float R=length(vG), px=max(fwidth(vG.x),fwidth(vG.y));
         float macro=vn(vG*.045)*.6+vn(vG*.17+9.)*.4;
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.125,.123,.118),smoothstep(.03,.14,px)); // no tiling pattern from the air
         diffuseColor.rgb*=mix(.74,1.12,macro);
         // taxi line: yellow on a worn dark edge
         float bend=vG.y;
@@ -39,10 +40,17 @@ export function Tarmac() {
         diffuseColor.rgb*=1.-.38*tyre*(.5+.5*vn(vec2(vG.x*.3,vG.y*7.)));
         // grass past the edge of the concrete, then haze
         float ragged=vn(vG*.12)*9., strip=smoothstep(22.5,23.5,abs(vG.y)+ragged*.08);
-        float edge=min(smoothstep(80.,92.,max(abs(vG.x)*.8,abs(vG.y))+ragged),max(strip,smoothstep(1500.,1520.,abs(vG.x))));
+        float edge=min(smoothstep(80.,92.,max(abs(vG.x)*.8,abs(vG.y))+ragged*.12),max(strip,smoothstep(1500.,1520.,abs(vG.x))));
         float runway=smoothstep(95.,112.,abs(vG.x)*.8+ragged)*(1.-strip); diffuseColor.rgb*=mix(vec3(1.),vec3(.62,.63,.66),runway);
         float dash=line(vG.y,.45,.03+px)*step(fract(vG.x/50.),.6)*runway, side=line(abs(vG.y)-21.,.45,.03+px)*runway; diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.70,.70,.68),max(dash,side)*mix(.6,.95,wear));
         vec3 grass=mix(vec3(.050,.066,.022),vec3(.135,.130,.050),vn(vG*.02)*.6+vn(vG*.31)*.4);
+        // the patchwork of small fields around Pokhara, with hedges and tin roofs
+        vec2 fr=mat2(.92,-.39,.39,.92)*vG+vec2(vn(vG*.006),vn(vG*.006+7.))*60.; vec2 fc=floor(fr/vec2(27.,17.)), ff=fract(fr/vec2(27.,17.)); float kind=h2(fc+3.1);
+        vec3 field=kind<.4?vec3(.066,.082,.030):kind<.65?vec3(.115,.108,.048):kind<.85?vec3(.082,.092,.036):vec3(.098,.082,.048); field*=.75+.5*vn(vG*.35);
+        vec2 hd=min(ff,1.-ff)*vec2(27.,17.); field=mix(vec3(.020,.032,.014),field,smoothstep(.8,2.6+px,min(hd.x,hd.y)+vn(vG*.2)*2.));
+        float town=smoothstep(.52,.70,vn(vG*.0032+4.)); vec2 hc=floor(fr/9.), hf=fract(fr/9.); float roof=step(.46,h2(hc+9.7))*step(.16,hf.x)*step(hf.x,.80)*step(.2,hf.y)*step(hf.y,.78);
+        vec3 tin=mix(vec3(.34,.33,.33),mix(vec3(.24,.085,.055),vec3(.11,.19,.30),step(.6,h2(hc+2.2))),step(.45,h2(hc+5.5))); field=mix(field,tin*.55,roof*town*.8);
+        grass=mix(grass,field,smoothstep(150.,260.,max(abs(vG.x)*.12,abs(vG.y))));
         diffuseColor.rgb=mix(diffuseColor.rgb,grass,edge);
         diffuseColor.a*=1.-smoothstep(900.,2600.,R);`)
         .replace('#include <aomap_fragment>', `

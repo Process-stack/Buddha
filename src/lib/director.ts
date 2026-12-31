@@ -1,7 +1,7 @@
 // Decides, from the scroll position, where the camera and aircraft are and what the light is doing.
 import * as THREE from 'three';
 import { AIRPORTS } from '../data/flights';
-import { LAT0, LON0, KX, KZ, wx, wz, type Range, type World } from '../scene/world';
+import { LAT0, LON0, KX, KZ, wx, wz, type World } from '../scene/world';
 import { craft, getRoute, routeSince, type Part } from './store';
 import { clamp, damp, ease, lerp, span } from './maths';
 import { quality } from './quality';
@@ -10,8 +10,10 @@ import { quality } from './quality';
 export const RADIANCE = 0.27;
 const C = (h: string, k = 1) => new THREE.Color(h).multiplyScalar(k * RADIANCE);
 const sun = (az: number, el: number) => new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)); // az 0 = south, + = east
+const SUNRISE = sun(Math.PI / 2, 0.095); // straight down the runway
 const MOODS = {
   golden: { zen: C('#1f5cc0', 1.15), hor: C('#ffc48e', 1.45), fog: C('#a9b0cc', 1.0), glow: C('#ff9d58', 1.0), sun: C('#ffbd86', 4.2), amb: C('#6d92d6', 0.8), dir: sun(1.0, 0.24), shade: [-9, -8], fogD: 0.0125, fogH: 1.5, dusk: 1 },
+  runway: { zen: C('#1d62cf', 1.2), hor: C('#ffcf96', 1.75), fog: C('#d9b796', 1.0), glow: C('#ffa04e', 1.5), sun: C('#ffb877', 4.4), amb: C('#6f93d8', 0.85), dir: SUNRISE, shade: [-9, -8], fogD: 0.013, fogH: 1.4, dusk: 1 },
   map: { zen: C('#3b7fd0', 1.6), hor: C('#d3e3f7', 2.2), fog: C('#d3e3f7', 2.2), glow: C('#fff0d0', 0.3), sun: C('#fff1dc', 7.0), amb: C('#8fb0e0', 1.35), dir: sun(-1.25, 0.62), shade: [-9, -8], fogD: 0.00022, fogH: 3, dusk: 0.1 },
   morning: { zen: C('#1c5fb8', 1.15), hor: C('#cfe0f2', 1.35), fog: C('#a9c3e4', 1.2), glow: C('#ffd9a0', 0.7), sun: C('#ffeeda', 3.8), amb: C('#6f9ae0', 0.85), dir: sun(1.3, 0.36), shade: [-9, -8], fogD: 0.011, fogH: 2.1, dusk: 0.35 },
 };
@@ -22,19 +24,37 @@ export interface Shot {
   T: THREE.Vector3; D: number; az: number; el: number; fov: number; sx: number; sy: number; ex: number;
   P: THREE.Vector3; S: number; yaw: number; pitch: number; roll: number; show: boolean; cloud: number; map: number;
   throttle: number; gear: number; landing: number;
+  /** Where the camera is and which way it faces, worked out from the orbit unless a shot sets them itself. */
+  eye: THREE.Vector3; aim: THREE.Quaternion;
+  clouds: number; cover: number; band: [number, number]; cabin: boolean; apron: boolean;
 }
-const shot = (): Shot => ({ T: new THREE.Vector3(), D: 1, az: 0, el: 0, fov: 25, sx: 0, sy: 0, ex: 1, P: new THREE.Vector3(), S: 0.001, yaw: 0, pitch: 0, roll: 0, show: true, cloud: 0, map: 0, throttle: 1, gear: 0, landing: 0 });
+const shot = (): Shot => ({ T: new THREE.Vector3(), D: 1, az: 0, el: 0, fov: 25, sx: 0, sy: 0, ex: 1, P: new THREE.Vector3(), S: 0.001, yaw: 0, pitch: 0, roll: 0, show: true, cloud: 0, map: 0, throttle: 1, gear: 0, landing: 0, eye: new THREE.Vector3(), aim: new THREE.Quaternion(), clouds: 0, cover: 0.5, band: [2.2, 3.7], cabin: false, apron: false });
 
 const PARTS: Record<Part, { az: number; el: number; D: number; at: [number, number, number] }> = {
-  all: { az: 0.62, el: 0.1, D: 46, at: [0, 0.6, 0] }, wing: { az: 0.35, el: 0.62, D: 30, at: [0, 1, 2] }, props: { az: 1.0, el: 0.05, D: 15, at: [3.4, 0.9, 2.4] },
+  all: { az: 0.62, el: 0.07, D: 42, at: [0, 0.6, 0] }, wing: { az: 0.35, el: 0.62, D: 30, at: [0, 1, 2] }, props: { az: 0.86, el: 0.035, D: 7.2, at: [3.6, 1.02, 3.7] },
   cabin: { az: 0.3, el: 0.02, D: 15, at: [6.2, 0.3, 0.6] }, tail: { az: -0.72, el: 0.12, D: 21, at: [-11, 2.4, 0] }, gear: { az: 0.6, el: -0.03, D: 13, at: [0.6, -1.6, 1.2] },
 };
-export interface Layout { W: number; H: number; routes: number; climb: number; everest: number; stage: number; stageH: number; craft: number; end: number }
-export type Chapter = 'ground' | 'climb' | 'map' | 'view' | 'craft';
+export interface Layout { W: number; H: number; arrive: number; cabin: number; everest: number; aircraft: number; takeoff: number; routes: number; end: number }
+export type Chapter = 'sky' | 'arrive' | 'cabin' | 'view' | 'craft' | 'takeoff' | 'map';
+const M4 = new THREE.Matrix4(), UP = new THREE.Vector3(0, 1, 0), va = new THREE.Vector3(), vb = new THREE.Vector3(), qa = new THREE.Quaternion();
+const facing = (from: THREE.Vector3, to: THREE.Vector3, q: THREE.Quaternion) => q.setFromRotationMatrix(M4.lookAt(from, to, UP));
+
+// The walk through the cabin, in the aircraft's own metres: x forward, y up, z right. [progress, eye, look at]
+type Key = [number, [number, number, number], [number, number, number]];
+const CLOUD = 0.70; // how far down the first stretch the screen goes white
+const WIN_IN = 4.985, WIN_OUT = 5.75; // the window we come in by, and the one we leave by
+const WALK: Key[] = [
+  [0.00, [WIN_IN, 0.29, 1.34], [WIN_IN + 0.1, 0.27, -1.4]], [0.12, [WIN_IN - 0.05, 0.50, 0.95], [WIN_IN + 0.9, 0.26, -1.4]], [0.30, [2.2, 0.66, 0.16], [6.6, 0.24, -1.0]],
+  [0.42, [0.2, 0.68, 0.02], [7.2, 0.22, -0.55]], [0.62, [1.0, 0.68, 0.0], [7.2, 0.24, -0.62]], [0.80, [4.3, 0.62, -0.20], [WIN_OUT + 0.25, 0.27, -1.45]], [0.92, [WIN_OUT + 0.03, 0.33, -0.80], [WIN_OUT + 0.02, 0.27, -2.2]], [1.0, [WIN_OUT, 0.285, -1.62], [WIN_OUT, 0.262, -4.0]],
+];
+const walk = (t: number, k: 1 | 2, out: THREE.Vector3) => { // Catmull-Rom with uneven spacing
+  let i = 0; while (i < WALK.length - 2 && t > WALK[i + 1][0]) i++; const a = WALK[Math.max(0, i - 1)], b = WALK[i], c = WALK[i + 1], d = WALK[Math.min(WALK.length - 1, i + 2)], h = c[0] - b[0], u = clamp((t - b[0]) / h);
+  const f = (n: number) => { const m1 = (c[k][n] - a[k][n]) / Math.max(1e-6, c[0] - a[0]) * h, m2 = (d[k][n] - b[k][n]) / Math.max(1e-6, d[0] - b[0]) * h, u2 = u * u, u3 = u2 * u; return (2 * u3 - 3 * u2 + 1) * b[k][n] + (u3 - 2 * u2 + u) * m1 + (3 * u2 - 2 * u3) * c[k][n] + (u3 - u2) * m2; }; return out.set(f(0), f(1), f(2));
+};
 
 export class Director {
-  y = scrollY; flip = getRoute().side === 'left' ? 1 : 0; t = 0; L!: Layout; chapter: Chapter = 'ground'; p = 0; out = shot(); dusk = 1; mapOn = 0; groundY = 0; age = 9;
-  private s = { ground: shot(), climb: shot(), map: shot(), view: shot(), craft: shot(), a: shot() };
+  y = scrollY; flip = getRoute().side === 'left' ? 1 : 0; t = 0; L!: Layout; chapter: Chapter = 'sky'; p = 0; out = shot(); dusk = 1; mapOn = 0; groundY = 0; age = 9; /** A flash of cloud, dark glass or sun that hides a change of place: [r, g, b, amount]. */ veil = [0, 0, 0, 0]; way = 1;
+  private s = { sky: shot(), arrive: shot(), cabin: shot(), view: shot(), craft: shot(), run: shot(), map: shot(), a: shot() };
   private goal = { x: -98, z: -25, D: 1230 }; private c = { ...PARTS.all, at: [...PARTS.all.at] }; private turn = 0; private gearDown = 0;
   private path: THREE.CatmullRomCurve3; private home: THREE.Vector3; curve?: THREE.QuadraticBezierCurve3; curveKey = '';
   constructor(private w: World) {
@@ -44,46 +64,68 @@ export class Director {
   get narrow() { return this.L.W < 860; }
   private tall() { return Math.max(1, Math.pow(1.62 / (this.L.W / this.L.H), 0.86)); }
 
+  /** Fills in the camera for a shot described as an orbit round T. */
+  private orbit(o: Shot): Shot { const c = Math.cos(o.el); va.set(Math.sin(o.az) * c, Math.sin(o.el), Math.cos(o.az) * c); o.eye.copy(o.T).addScaledVector(va, o.D); facing(o.eye, o.T, o.aim); return o; }
+  private base(o: Shot): Shot { o.cloud = 0; o.map = 0; o.S = 0.001; o.show = true; o.cabin = false; o.apron = false; o.pitch = o.roll = 0; o.clouds = 0; o.throttle = 1; o.gear = 0; o.landing = 0; o.sx = o.sy = 0; return o; }
+
   // ---- shots
-  private ground(u: number): Shot { // on the stand at Pokhara, Machapuchare behind
-    const o = this.s.ground, f = ease(this.flip), n = this.narrow, idle = quality.still ? 0 : 1;
-    o.ex = EX.ground; o.P.copy(this.home); o.P.y = this.home.y * o.ex + 0.00256; o.yaw = Math.PI * (1 - f); o.pitch = o.roll = 0;
-    const roll = ease(span(u, 0.2, 0.62)), up = ease(span(u, 0.5, 1)); // take-off run, then rotate and climb away
-    const way = -Math.cos(f * Math.PI); o.P.x += way * (roll * 0.16 + up * 0.5); o.P.y += up * 0.11; o.pitch = 0.15 * ease(span(u, 0.42, 0.62)) + Math.sin(this.t * 31) * 0.0003 * idle;
-    o.T.copy(o.P); o.T.y += 0.0002; o.T.x -= way * 0.0012 * (1 - roll);
-    o.D = lerp(0.052, 0.064, roll) * this.tall() * (n ? 0.86 : 1); o.fov = 25; o.az = lerp(lerp(-0.52, 0.52, f), lerp(-0.2, 0.2, f), roll); o.el = lerp(n ? -0.016 : 0.010, 0.03, roll);
-    o.sx = n ? 0 : 0.17; o.sy = n ? 0.13 : 0.115; o.cloud = 0; o.map = 0; o.S = 0.001; o.show = true;
-    o.throttle = 0.02 + 0.98 * ease(span(u, 0.02, 0.32)); o.gear = 1 - ease(span(u, 0.66, 0.95)); o.landing = 0.8 * (1 - span(u, 0.75, 1)); return o;
+  /** Above the clouds at sunrise, down into the white, and out again in front of the aircraft. Hands over to arrive() at u = 1. */
+  private sky(u: number): Shot {
+    const a = this.arrive(0); if (u > CLOUD) { const k = 1 - Math.pow(1 - span(u, CLOUD, 1), 1.6); a.D = Math.exp(lerp(Math.log(0.30), Math.log(a.D), k)); a.el += 0.05 * (1 - k); a.az -= 0.22 * this.way * (1 - k); return this.orbit(a); }
+    const o = this.base(this.s.sky), n = this.narrow, dive = ease(span(u, 0.06, CLOUD * 1.12)), s = MOODS.golden.dir; o.ex = EX.ground; o.P.copy(a.P); o.T.copy(a.T); o.yaw = a.yaw; o.show = false; o.fov = n ? 58 : 44; o.az = -0.95; o.el = lerp(0.98, 0.84, dive); o.D = lerp(6.2, 2.75, dive); this.orbit(o);
+    va.set(s.x + 0.10, 0, s.z - 0.18).normalize(); va.y = lerp(-0.045, -0.42, dive); vb.copy(o.eye).add(va); facing(o.eye, vb, o.aim); o.eye.y += (quality.still ? 0 : Math.sin(this.t * 0.35) * 0.012) * (1 - dive); o.clouds = 1; o.cover = 0.56; o.band = [2.0, 3.75]; return o;
   }
-  private climb(u: number): Shot { // up over the valley with the Annapurna range alongside
-    const o = this.s.climb, f = ease(this.flip), way = -Math.cos(f * Math.PI), n = this.narrow, q = quality.still ? 0 : 1;
-    o.ex = EX.climb; o.P.set(this.home.x + way * lerp(3, 9, u) + 2, lerp(3.7, 4.7, u) * o.ex, wz(28.17)); o.T.copy(o.P); o.D = 0.071 * this.tall() * (n ? 0.92 : 1); o.az = lerp(-0.5, 0.5, f); o.el = -0.03 + Math.sin(f * Math.PI) * 0.1;
-    o.yaw = Math.PI * (1 - f); o.roll = Math.sin(f * Math.PI) * 0.4 + Math.sin(this.t * 0.5) * 0.012 * q; o.pitch = 0.07 + Math.sin(this.t * 0.37) * 0.006 * q;
-    o.sx = n ? 0 : 0.15; o.sy = n ? 0.16 : 0.09; o.cloud = 0.95; o.throttle = 1; o.gear = 0; o.landing = 0; return o;
+  /** Swoops to the aircraft on the stand at Pokhara, then goes in at a cabin window. */
+  private arrive(v: number): Shot {
+    const o = this.base(this.s.arrive), f = ease(this.flip), n = this.narrow, way = -Math.cos(f * Math.PI), near = ease(span(v, 0, 0.44)), into = ease(span(v, 0.60, 1));
+    o.ex = EX.ground; o.P.copy(this.home); o.P.y = this.home.y * o.ex + 0.00256; o.yaw = Math.PI * (1 - f); o.apron = true;
+    o.T.copy(o.P); o.T.x += lerp(-way * 0.0010, way * WIN_IN * 0.001, ease(span(v, 0.56, 0.86))); o.T.y += lerp(0.0004, 0.00028, into); o.T.z += lerp(0, 0.00144, into);
+    const rest = 0.049 * this.tall() * (n ? 0.86 : 1); o.D = Math.exp(lerp(lerp(Math.log(0.135), Math.log(rest), near), Math.log(0.00062), into)); o.fov = lerp(27, 40, into);
+    o.az = lerp(lerp(-0.75 * way - 0.2, 0.50 * way, near) + 0.10 * way * span(v, 0.44, 0.62), 0, into); o.el = lerp(lerp(0.055, 0.012, near), 0, into); o.sy = lerp(n ? 0.05 : 0.03, 0, into) * near;
+    o.throttle = 0.03; o.gear = 1; o.landing = 0.8 * (1 - into); return this.orbit(o);
+  }
+  /** Through the cabin and out at the window on the mountain side. By now the aircraft is flying past Everest. */
+  private cabin(q: number): Shot {
+    const o = this.base(this.s.cabin); this.path.getPointAt(0, o.P); o.ex = EX.view; o.P.y *= o.ex; const w = this.way;
+    walk(q, 1, va); walk(q, 2, vb); va.x *= w; vb.x *= w; if (!quality.still) { va.y += Math.sin(this.t * 1.1) * 0.0022; va.x += Math.sin(this.t * 0.8) * 0.0016; }
+    o.eye.copy(o.P).addScaledVector(va, 0.001); vb.multiplyScalar(0.001).add(o.P); facing(o.eye, vb, o.aim); o.fov = lerp(lerp(48, this.narrow ? 74 : 60, ease(span(q, 0, 0.25))), this.narrow ? 30 : 25, ease(span(q, 0.80, 1)));
+    o.T.copy(o.P); o.D = 0.01; o.cabin = true; o.yaw = 0; o.cloud = 0.95; return o;
   }
   private map(dt: number): Shot {
-    const o = this.s.map, r = getRoute(), n = this.narrow, key = `${r.from}-${r.to}`;
+    const o = this.base(this.s.map), r = getRoute(), n = this.narrow, key = `${r.from}-${r.to}`;
     if (key !== this.curveKey) { this.curveKey = key; this.curve = this.arc(r.from, r.to); }
     const a = [wx(r.a.lon), wz(r.a.lat)], b = [wx(r.b.lon), wz(r.b.lat)], d = Math.hypot(a[0] - b[0], a[1] - b[1]), far = r.a.abroad || r.b.abroad, lean = far ? 0.7 : n ? 0.55 : 0.1, g = this.goal;
     g.x = damp(g.x, lerp(-98, (a[0] + b[0]) / 2, lean), 2.2, dt); g.z = damp(g.z, lerp(-25, (a[1] + b[1]) / 2, lean), 2.2, dt); g.D = damp(g.D, far ? 1400 : 1230, 2.2, dt);
     o.ex = EX.map; o.T.set(g.x, 0, g.z); o.fov = 34; o.D = g.D * (n ? 1.9 : Math.max(1, 1.36 / ((this.L.W - Math.min(430, this.L.W * 0.38)) / this.L.H))); o.az = 0; o.el = 0.86; o.cloud = 0; o.map = 1; o.sx = n ? 0 : Math.min(0.17, 215 / this.L.W); o.sy = n ? 0.25 : -0.02; o.throttle = 1; o.gear = 0; o.landing = 0;
     const cyc = (this.age - 0.9) / (4 + d / 70), t = quality.still ? 0.55 : cyc < 0 ? 0 : cyc % 1, k = ease(clamp(t)); this.curve!.getPoint(k, o.P); const v = this.curve!.getTangent(Math.min(0.999, k)); o.yaw = Math.atan2(-v.z, v.x); o.pitch = Math.asin(v.y) * 0.8; o.roll = 0;
-    o.S = 2.5 * (n ? 1.5 : 1) * Math.min(1, Math.max(0.02, Math.min(k, 1 - k) * 14)) * clamp(0.55 + d / 420, 0.6, 1.1); return o;
+    o.S = 2.5 * (n ? 1.5 : 1) * Math.min(1, Math.max(0.02, Math.min(k, 1 - k) * 14)) * clamp(0.55 + d / 420, 0.6, 1.1); return this.orbit(o);
   }
   private view(p: number): Shot {
-    const o = this.s.view, u = ease(span(p, 0, 0.86)) * 0.55 + span(p, 0, 0.86) * 0.45; this.path.getPointAt(clamp(u), o.T); o.ex = EX.view; o.T.y *= o.ex; o.fov = this.narrow ? 30 : 25; o.D = 0.075; o.el = -0.028; o.az = lerp(0.05, -0.02, u); o.sx = o.sy = 0; o.cloud = 0.95; o.map = 0;
-    const e = 1 - Math.pow(1 - span(p, 0.87, 1), 2.2); o.show = p > 0.87; o.P.copy(o.T); o.P.x -= (1 - e) * 0.085; o.S = 0.001; o.yaw = 0; o.pitch = 0.02; o.roll = (1 - e) * 0.25; o.throttle = 1; o.gear = 0; o.landing = 0; return o;
+    const o = this.base(this.s.view), u = ease(span(p, 0, 0.88)) * 0.55 + span(p, 0, 0.88) * 0.45; this.path.getPointAt(clamp(u), o.T); o.ex = EX.view; o.T.y *= o.ex; o.fov = this.narrow ? 30 : 25; o.D = 0.0016; o.el = -0.009; o.az = lerp(0, -0.02, u); o.cloud = 0.95;
+    o.show = false; return this.orbit(o);
   }
-  private craftShot(dt: number): Shot {
-    const o = this.s.craft, g = PARTS[craft.part], c = this.c; for (const k of ['az', 'el', 'D'] as const) c[k] = damp(c[k], g[k], 3.2, dt); c.at = c.at.map((a, i) => damp(a, g.at[i], 3.2, dt)); this.turn = damp(this.turn, craft.turn, 9, dt); this.gearDown = damp(this.gearDown, craft.part === 'gear' ? 1 : 0, 2.2, dt);
+  /** The aircraft by itself. It opens tight on a propeller and pulls back as you scroll. */
+  private craftShot(dt: number, v: number): Shot {
+    const o = this.base(this.s.craft), g = PARTS[craft.part === 'all' && v < 0.42 ? 'props' : craft.part], c = this.c; for (const k of ['az', 'el', 'D'] as const) c[k] = damp(c[k], g[k], 3.2, dt); c.at = c.at.map((a, i) => damp(a, g.at[i], 3.2, dt)); this.turn = damp(this.turn, craft.turn, 9, dt); this.gearDown = damp(this.gearDown, craft.part === 'gear' ? 1 : 0, 2.2, dt);
     this.path.getPointAt(1, o.P); o.ex = EX.view; o.P.y *= o.ex; o.T.set(o.P.x + c.at[0] * 0.001, o.P.y + c.at[1] * 0.001, o.P.z + c.at[2] * 0.001); o.S = 0.001; o.D = c.D * 0.00135 * (this.narrow ? this.tall() * 0.95 : 1); o.az = c.az; o.el = c.el; o.fov = 25; o.yaw = this.turn; o.pitch = 0.02; o.roll = 0;
-    o.sx = this.narrow ? 0 : 215 / this.L.W; o.sy = this.narrow ? 0.25 : 0; o.cloud = 0.95; o.throttle = craft.part === 'props' ? 0.1 : 1; o.gear = this.gearDown; o.landing = this.gearDown * 0.7; o.show = true; o.map = 0; return o;
+    o.sx = this.narrow ? 0 : 0.10; o.sy = this.narrow ? 0.14 : 0.02; o.cloud = 0.95; o.throttle = g === PARTS.props ? 0.02 : lerp(0.02, 1, span(v, 0.42, 0.6)); o.gear = this.gearDown; o.landing = this.gearDown * 0.7; return this.orbit(o);
+  }
+  /** Low on the runway facing the sunrise. The aircraft comes over from behind and climbs away. */
+  private takeoff(v: number): Shot {
+    const o = this.base(this.s.run), n = this.narrow, g = this.home.y * EX.ground + 0.00256, run = ease(span(v, 0, 0.46)), m = (k: number) => k * 0.001;
+    o.ex = EX.ground; o.apron = true; o.eye.set(this.home.x + m(190 + 210 * run), g + m(lerp(-2.05, -1.35, run)), this.home.z + m(0.35)); o.fov = n ? 46 : 34; o.yaw = 0;
+    const t = span(v, 0.16, 1), x = lerp(-46, 34, span(t, 0, 0.26)) + 620 * Math.pow(span(t, 0.2, 1), 1.7), h = lerp(3.6, 6.2, span(t, 0, 0.26)) + 330 * Math.pow(span(t, 0.2, 1), 1.9);
+    o.P.set(o.eye.x + m(x), g + m(h), this.home.z); o.pitch = lerp(0.10, 0.17, span(t, 0.2, 0.6)); o.roll = quality.still ? 0 : Math.sin(this.t * 0.9) * 0.008; o.gear = 1 - ease(span(t, 0.34, 0.62)); o.landing = 0; o.show = v > 0.1;
+    // hold the horizon and the sun, then follow the aircraft up into the blue
+    va.set(o.eye.x + 1, o.eye.y + lerp(0.030, 0.055, run), o.eye.z); facing(o.eye, va, o.aim); facing(o.eye, o.P, qa); const chase = ease(span(t, 0.30, 0.62)) ; o.aim.slerp(qa, chase); o.sy = lerp(0, n ? 0.08 : 0.05, chase);
+    vb.copy(o.eye).sub(o.P); o.T.copy(o.P); o.D = vb.length(); o.el = Math.asin(vb.y / o.D); o.az = Math.atan2(vb.x, vb.z); o.cloud = 0; return o;
   }
   private blend(a: Shot, b: Shot, t: number, o: Shot): Shot {
     const lg = (x: number, y: number) => Math.exp(lerp(Math.log(x), Math.log(y), t)); o.D = lg(a.D, b.D); o.S = lg(a.S, b.S); const big = Math.abs(b.D - a.D) > 10, w = big ? clamp((o.D - a.D) / (b.D - a.D)) : t, k = big ? Math.pow(w, 0.7) : t;
     o.T.lerpVectors(a.T, b.T, k); o.P.lerpVectors(a.P, b.P, k); if (big) o.P.lerp(o.T, clamp((1 - t) * 0.999 * (1 - t * t)));
     for (const q of ['az', 'el', 'fov', 'sx', 'sy', 'ex', 'pitch', 'roll', 'map', 'throttle', 'gear', 'landing'] as const) o[q] = lerp(a[q], b[q], t);
-    let dy = (b.yaw - a.yaw) % (Math.PI * 2); if (dy > Math.PI) dy -= Math.PI * 2; if (dy < -Math.PI) dy += Math.PI * 2; o.yaw = a.yaw + dy * t; o.cloud = lerp(a.cloud, b.cloud, big ? clamp(t * 1.8) : t); o.show = a.show || b.show; return o;
+    let dy = (b.yaw - a.yaw) % (Math.PI * 2); if (dy > Math.PI) dy -= Math.PI * 2; if (dy < -Math.PI) dy += Math.PI * 2; o.yaw = a.yaw + dy * t; o.cloud = lerp(a.cloud, b.cloud, big ? clamp(t * 1.8) : t); o.clouds = lerp(a.clouds, b.clouds, t); o.show = a.show || b.show; o.apron = a.apron && t < 0.5; o.cabin = false;
+    this.orbit(o); if (big) { qa.copy(a.aim).slerp(o.aim, clamp(t * 3)); if (t < 0.34) o.aim.copy(qa); } return o;
   }
 
   point(c: string) { const a = AIRPORTS[c]; return new THREE.Vector3(wx(a.lon), this.w.heightAt(a.lon, a.lat) * EX.map + 0.6, wz(a.lat)); }
@@ -97,15 +139,19 @@ export class Director {
   /** Works out this frame's shot. Returns null when the page below covers the scene. */
   step(dt: number): Shot | null {
     const { L } = this; this.t += dt; this.age = (performance.now() - routeSince()) / 1000 + (routeSince() ? 0 : 9);
-    this.y = quality.still || Math.abs(scrollY - this.y) > L.H * 2.5 ? scrollY : damp(this.y, scrollY, 11, dt); const y = this.y;
-    this.flip = clamp(this.flip + (getRoute().side === 'left' ? 1 : -1) * (quality.still ? 1 : dt / 2.6)); if (y > L.end + 4) return null;
-    let o: Shot;
-    if (y < L.everest) {
-      this.w.use('annapurna' satisfies Range); const g = clamp(y / Math.max(1, L.climb)), c = span(y, L.climb * 0.86, L.climb * 1.2), m = span(y, L.routes - L.H * 1.05, L.routes);
-      const air = c <= 0 ? this.ground(g) : c >= 1 ? this.climb(span(y, L.climb, L.routes)) : this.blend(this.ground(g), this.climb(span(y, L.climb, L.routes)), ease(c), this.s.a);
-      const e = ease(m); o = m <= 0 ? air : m >= 1 ? this.map(dt) : this.blend(air, this.map(dt), e, this.out); this.mood('golden', 'map', span(e, 0.15, 0.7), 0); this.chapter = m > 0.5 ? 'map' : c > 0.5 ? 'climb' : 'ground'; this.p = 0;
+    this.y = quality.still || Math.abs(scrollY - this.y) > L.H * 3 ? scrollY : damp(this.y, scrollY, 5.2, dt); const y = this.y; // a slow, heavy camera
+    this.way = getRoute().side === 'left' ? 1 : -1; this.flip = clamp(this.flip + this.way * (quality.still ? 1 : dt / 2.6)); if (y > L.end + 4) return null;
+    const v = this.veil; v[3] = 0; const at = (r: number, g: number, b: number, a: number) => { if (a > v[3]) { v[0] = r; v[1] = g; v[2] = b; v[3] = a; } }; this.p = 0; let o: Shot;
+    if (y < L.arrive) { this.chapter = 'sky'; this.w.use('annapurna'); const u = clamp(y / L.arrive); o = this.sky(u); this.mood('golden', 'golden', 0, 0); at(222, 220, 230, u < CLOUD ? ease(span(u, 0.40, CLOUD - 0.03)) : 1 - ease(span(u, CLOUD + 0.01, CLOUD + 0.17))); }
+    else if (y < L.cabin) { this.chapter = 'arrive'; this.w.use('annapurna'); const q = span(y, L.arrive, L.cabin); o = this.arrive(q); this.mood('golden', 'golden', 0, 0); at(9, 11, 16, span(q, 0.92, 0.985)); }
+    else if (y < L.everest) { this.chapter = 'cabin'; this.w.use('range'); const q = span(y, L.cabin, L.everest); o = this.cabin(q); this.mood('morning', 'morning', 0, 1); at(9, 11, 16, 1 - span(q, 0.0, 0.07)); }
+    else if (y < L.takeoff - L.H * 0.5) {
+      this.w.use('range'); this.p = span(y, L.everest, L.aircraft - L.H); const c = ease(span(y, L.aircraft - L.H, L.aircraft - L.H * 0.1)), a = this.view(this.p); this.chapter = c > 0.4 ? 'craft' : 'view';
+      if (c <= 0) o = a; else { const b = this.craftShot(dt, span(y, L.aircraft - L.H * 0.1, L.takeoff - L.H)); o = b; if (c < 1) { o = this.s.a; const k = o.T; Object.assign(o, { ...b, T: k, eye: o.eye, aim: o.aim, P: o.P }); o.T.copy(b.T); o.P.copy(b.P); o.P.x -= (1 - c) * 0.06; o.eye.lerpVectors(a.eye, b.eye, c); o.aim.slerpQuaternions(a.aim, b.aim, c); o.fov = lerp(a.fov, b.fov, c); o.sx = b.sx * c; o.sy = b.sy * c; } }
+      this.mood('morning', 'morning', 0, 1); at(255, 226, 184, ease(span(y, L.takeoff - L.H * 1.0, L.takeoff - L.H * 0.55)));
     } else {
-      this.w.use('range'); this.p = clamp((y - L.stage) / Math.max(1, L.stageH - L.H)); const c = span(y, L.craft - L.H, L.craft - L.H * 0.05), a = this.view(this.p); o = c <= 0 ? a : this.blend(a, this.craftShot(dt), ease(c), this.out); this.mood('morning', 'morning', 0, 1); this.chapter = c > 0.4 ? 'craft' : 'view';
+      this.w.use('annapurna'); const m = span(y, L.routes - L.H * 1.0, L.routes), t = span(y, L.takeoff - L.H * 0.5, L.routes - L.H * 1.0), a = this.takeoff(t), e = ease(m); o = m <= 0 ? a : m >= 1 ? this.map(dt) : this.blend(a, this.map(dt), e, this.s.a);
+      this.mood('runway', 'map', span(e, 0.1, 0.6), 0); this.chapter = m > 0.5 ? 'map' : 'takeoff'; at(255, 226, 184, 1 - ease(span(t, 0, 0.12)));
     }
     this.mapOn = clamp((o.map - 0.78) / 0.22); this.groundY = this.home.y * o.ex; return o;
   }

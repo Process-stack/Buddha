@@ -77,18 +77,18 @@ function borderTexture(bbox: Box) {
   const t = new THREE.CanvasTexture(k); t.flipY = false; t.anisotropy = 8; return t;
 }
 
-const SAMPLE = /* glsl */`
+export const SAMPLE = /* glsl */`
   uniform sampler2D tN, tF; uniform vec4 bN, bF; // bounds: xmin, zmin, xmax, zmax
   vec2 uvIn(vec4 b, vec2 p){ return (p-b.xy)/(b.zw-b.xy); }
   float inF(vec2 p){ vec2 u=uvIn(bF,p); vec2 e=min(u,1.-u)*(bF.zw-bF.xy); return smoothstep(0.,4.,min(e.x,e.y)); }
   vec4 land(vec2 p){ vec4 a=texture2D(tN,uvIn(bN,p)); float m=inF(p); return m>0.?mix(a,texture2D(tF,uvIn(bF,p)),m):a; }
 `;
-const AIR = /* glsl */`
+export const AIR = /* glsl */`
   uniform vec3 uSunDir,uSunCol,uZenith,uHorizon,uFog,uGlow; uniform float uFogD,uFogH,uEx;
   vec3 skyCol(vec3 d){
     float y=max(d.y,0.); vec3 c=mix(uHorizon,uHorizon*.22+vec3(.40,.55,.80)*.62,smoothstep(0.,.13,y)); c=mix(c,uZenith,1.-exp(-max(y-.035,0.)*5.5));
     float s=max(dot(d,uSunDir),0.); float low=exp(-y*11.);
-    c+=uGlow*(pow(s,4.)*.35*low+pow(s,28.)*.45+pow(s,900.)*4.);
+    c+=uGlow*(pow(s,4.)*.35*low+pow(s,28.)*.45+pow(s,700.)*1.1+smoothstep(.99982,.99992,s)*26.);
     return mix(c,uFog+uGlow*pow(s,4.)*.3,smoothstep(.02,-.06,d.y)*.9);
   }
   vec3 air(vec3 col,vec3 pos,vec3 cam){
