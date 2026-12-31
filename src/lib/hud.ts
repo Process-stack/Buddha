@@ -20,18 +20,19 @@ export class Hud {
     this.pins = [...document.querySelectorAll<HTMLElement>('.pin')].map((el) => ({ el, pos: d.point(el.dataset.c!) })); this.measure();
   }
   dispose() { this.peaks.forEach((p) => p.el.remove()); }
-  measure() { const top = (s: string) => $(s).getBoundingClientRect().top + scrollY; this.d.L = { W: innerWidth, H: innerHeight, arrive: top('#arrive'), cabin: top('#cabin'), everest: top('#everest'), aircraft: top('#aircraft'), takeoff: top('#takeoff'), routes: top('#routes'), end: top('#company') }; }
+  measure() { const top = (s: string) => $(s).getBoundingClientRect().top + scrollY; this.d.L = { W: innerWidth, H: innerHeight, sky: top('#sky-run'), arrive: top('#arrive'), cabin: top('#cabin'), everest: top('#everest'), aircraft: top('#aircraft'), takeoff: top('#takeoff'), routes: top('#routes'), end: top('#company') }; }
   /** Header colours, one-word titles and the progress line. They follow the camera, not the raw scroll, so words and picture stay together. */
   chrome() {
-    const { L, veil } = this.d, H = L.H, y = clamp(this.d.y, 0, 1e9), b = document.body.classList, end = scrollY > L.end - 64, map = y > L.routes - H * 0.5;
-    this.e.head.classList.toggle('on-white', end); b.toggle('light', end || map);
-    const at: Record<Place, [number, number]> = { sky: [0, L.arrive], arrive: [L.arrive, L.cabin], cabin: [L.cabin, L.everest], everest: [L.everest, L.aircraft - H], aircraft: [L.aircraft - H, L.takeoff - H * 0.5], takeoff: [L.takeoff - H * 0.5, L.routes - H * 0.7] };
+    const { L, veil } = this.d, H = L.H, y = clamp(this.d.y, 0, 1e9), b = document.body.classList, end = scrollY > L.end - H + 24, map = y > L.routes - H * 0.5, hero = scrollY < H - 60;
+    this.e.head.classList.toggle('on-white', end); b.toggle('light', end || map || hero);
+    const at: Record<Place, [number, number]> = { sky: [L.sky, L.arrive], arrive: [L.arrive, L.cabin], cabin: [L.cabin, L.everest], everest: [L.everest, L.aircraft - H], aircraft: [L.aircraft - H, L.takeoff - H * 0.5], takeoff: [L.takeoff - H * 0.5, L.routes - H * 0.7] };
     let dark = 0; for (const { el, k, c } of this.stops) { const q = (y - at[c][0]) / (at[c][1] - at[c][0]), a = span(q, k[0], k[1]) * (1 - span(q, k[2], k[3])); el.style.opacity = a.toFixed(3); el.style.visibility = a > 0.01 ? 'visible' : 'hidden'; if (el.classList.contains('stop')) dark = Math.max(dark, a); }
     this.shade = dark; const [r, g, bl, a] = veil; this.e.veil.style.cssText = `background:rgb(${r},${g},${bl});opacity:${(scrollY > L.end ? 0 : a).toFixed(3)}`; this.e.bar.style.transform = `scaleY(${clamp(y / Math.max(1, L.end - H)).toFixed(4)})`;
   }
   private shade = 0;
   frame(o: Shot, cam: THREE.PerspectiveCamera, dt: number) {
     const { d, v, e } = this, { W, H } = d.L, still = quality.still, n = d.narrow; document.body.classList.toggle('on-map', d.mapOn > 0.9 && d.y < d.L.end - H * 0.35);
+    if (d.mapOn > 0.5) { $('#pins').style.transform = `translateY(${Math.max(0, scrollY - (d.L.end - H)).toFixed(1)}px)`; } // the map stays put while its section scrolls away
     if (d.mapOn > 0.5) for (const p of this.pins) { v.copy(p.pos).project(cam); p.el.style.transform = `translate(${((v.x + 1) / 2 * W).toFixed(1)}px,${((1 - v.y) / 2 * H).toFixed(1)}px)`; }
     const flying = d.chapter === 'view' || d.chapter === 'craft'; e.stage.style.opacity = String(Math.max(this.shade, flying ? span(d.p, 0.2, 0.26) * (1 - span(d.p, 0.9, 0.97)) : 0)); if (!flying) { if (e.big.style.opacity !== '0') { e.big.style.opacity = '0'; this.peaks.forEach((q) => { q.a = 0; q.el.style.opacity = '0'; }); } return; }
     const lab = span(d.p, 0.24, 0.30) * (1 - span(d.p, 0.9, 0.96)), row: { q: Mark; x: number; y: number }[] = []; let best: { q: Mark; off: number } | undefined;

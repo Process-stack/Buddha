@@ -1,5 +1,6 @@
 import { Component, Suspense, lazy, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AIRPORTS, WORDS, directFrom, nice } from './data/flights';
+import { Hero, Nav } from './Hero';
 import { craft, getRoute, goTo, setRoute, subscribe, type Part } from './lib/store';
 
 const BuddhaScene = lazy(() => import('./scene/BuddhaScene'));
@@ -82,20 +83,19 @@ export default function App() {
       <a className="skip" href="#routes">Skip to flight times</a>
       <div className="backdrop"><Guard><Suspense fallback={null}><BuddhaScene /></Suspense></Guard></div>
       <p className="sr" aria-live="polite">{`${r.a.name} to ${r.b.name}, ${nice(r.f.minutes)}. Sit on the ${r.side}.`}</p>
-      <header>
-        <a className="mark" href="#top">Buddha Air <small>concept design</small></a>
-        <nav aria-label="Main"><a href="#cabin">Cabin</a><a href="#everest">Everest</a><a href="#aircraft">Aircraft</a><a href="#routes">Flight times</a><a href="#company">Contact</a></nav>
-      </header>
+      <Nav />
       <div id="veil" aria-hidden="true" />
       <div id="progress" aria-hidden="true"><i /></div>
       <main id="top">
+        <Hero route={r} />
+        <div id="journey" />
         {/* The words sit still over the picture; the empty sections below give the camera its distance. */}
         <div className="stops">
           <div id="shade" aria-hidden="true" />
           <p className="cue" data-in="sky" data-show="-1 -0.5 0.05 0.16">Scroll to come down through the clouds</p>
           <p className="wordmark" aria-hidden="true" data-in="arrive" data-show="0.34 0.46 0.66 0.78">Buddha Air</p>
           <section className="stop" data-in="cabin" data-show="0.26 0.36 0.70 0.79" aria-labelledby="ca-h">
-            <h1 id="ca-h">Sit on the {r.side}.</h1>
+            <h2 id="ca-h">Sit on the {r.side}.</h2>
             <p>{`${r.a.name} to ${r.b.name} flies ${r.compass}, which keeps the Himalaya on your ${r.side} the whole way.`}</p>
             <Finder />
           </section>
@@ -105,7 +105,7 @@ export default function App() {
           </section>
           <div id="peaks" aria-hidden="true" />
           <p id="passing" aria-hidden="true" />
-          <p className="sr">On the way you pass Shishapangma, Gauri Shankar, Cho Oyu, Nuptse, Everest at 8,848.86 metres, Lhotse, Ama Dablam and Makalu.</p>
+          <p className="sr">On the way you pass Gauri Shankar, Cho Oyu, Nuptse, Everest at 8,848.86 metres, Lhotse, Ama Dablam and Makalu.</p>
           <Aircraft />
           <section className="stop" data-in="takeoff" data-show="0.56 0.70 0.93 1" aria-labelledby="to-h">
             <h2 id="to-h">Take off</h2>

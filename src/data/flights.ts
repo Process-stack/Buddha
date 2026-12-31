@@ -96,9 +96,6 @@ export function routeInfo(from: string, to: string): Route {
 
 export interface Peak { name: string; ne: string; m: string; lat: number; lon: number; top?: boolean }
 export const PEAKS: Peak[] = [
-  { name: 'Langtang Lirung', ne: 'लाङटाङ लिरुङ', m: '7,227', lat: 28.2556, lon: 85.5169 },
-  { name: 'Shishapangma', ne: 'शिशापाङ्मा', m: '8,027', lat: 28.3533, lon: 85.7786 },
-  { name: 'Dorje Lakpa', ne: 'दोर्जे लाक्पा', m: '6,966', lat: 28.1739, lon: 85.7828 },
   { name: 'Gauri Shankar', ne: 'गौरीशंकर', m: '7,134', lat: 27.965, lon: 86.336 },
   { name: 'Menlungtse', ne: 'मेलुङत्से', m: '7,181', lat: 27.9736, lon: 86.4317 },
   { name: 'Cho Oyu', ne: 'चोयु', m: '8,188', lat: 28.0942, lon: 86.6608 },

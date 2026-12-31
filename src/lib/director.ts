@@ -12,13 +12,13 @@ const C = (h: string, k = 1) => new THREE.Color(h).multiplyScalar(k * RADIANCE);
 const sun = (az: number, el: number) => new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)); // az 0 = south, + = east
 const SUNRISE = sun(Math.PI / 2, 0.095); // straight down the runway
 const MOODS = {
-  golden: { zen: C('#1f5cc0', 1.15), hor: C('#ffc48e', 1.45), fog: C('#a9b0cc', 1.0), glow: C('#ff9d58', 1.0), sun: C('#ffbd86', 4.2), amb: C('#6d92d6', 0.8), dir: sun(1.0, 0.24), shade: [-9, -8], fogD: 0.0125, fogH: 1.5, dusk: 1 },
+  golden: { zen: C('#1f5cc0', 1.15), hor: C('#ffc48e', 1.45), fog: C('#a9b0cc', 1.0), glow: C('#ff9d58', 1.0), sun: C('#ffcda3', 4.1), amb: C('#6d92d6', 0.8), dir: sun(1.0, 0.24), shade: [-9, -8], fogD: 0.0125, fogH: 1.5, dusk: 1 },
   runway: { zen: C('#1d62cf', 1.2), hor: C('#ffcf96', 1.75), fog: C('#d9b796', 1.0), glow: C('#ffa04e', 1.5), sun: C('#ffb877', 4.4), amb: C('#6f93d8', 0.85), dir: SUNRISE, shade: [-9, -8], fogD: 0.013, fogH: 1.4, dusk: 1 },
   map: { zen: C('#3b7fd0', 1.6), hor: C('#d3e3f7', 2.2), fog: C('#d3e3f7', 2.2), glow: C('#fff0d0', 0.3), sun: C('#fff1dc', 7.0), amb: C('#8fb0e0', 1.35), dir: sun(-1.25, 0.62), shade: [-9, -8], fogD: 0.00022, fogH: 3, dusk: 0.1 },
-  morning: { zen: C('#1c5fb8', 1.15), hor: C('#cfe0f2', 1.35), fog: C('#a9c3e4', 1.2), glow: C('#ffd9a0', 0.7), sun: C('#ffeeda', 3.8), amb: C('#6f9ae0', 0.85), dir: sun(1.3, 0.36), shade: [-9, -8], fogD: 0.011, fogH: 2.1, dusk: 0.35 },
+  morning: { zen: C('#1c5fb8', 1.15), hor: C('#cfe0f2', 1.35), fog: C('#a9c3e4', 1.2), glow: C('#ffd9a0', 0.7), sun: C('#ffeeda', 3.8), amb: C('#6f9ae0', 0.85), dir: sun(1.3, 0.36), shade: [-9, -8], fogD: 0.0135, fogH: 2.1, dusk: 0.35 },
 };
 type Mood = keyof typeof MOODS;
-const EX = { ground: 1.15, climb: 1.3, map: 3.4, view: 1.5 }; // vertical exaggeration per shot
+const EX = { ground: 1.15, climb: 1.3, map: 3.4, view: 1.28 }; // vertical exaggeration per shot
 
 export interface Shot {
   T: THREE.Vector3; D: number; az: number; el: number; fov: number; sx: number; sy: number; ex: number;
@@ -34,7 +34,7 @@ const PARTS: Record<Part, { az: number; el: number; D: number; at: [number, numb
   all: { az: 0.62, el: 0.07, D: 42, at: [0, 0.6, 0] }, wing: { az: 0.35, el: 0.62, D: 30, at: [0, 1, 2] }, props: { az: 0.86, el: 0.035, D: 7.2, at: [3.6, 1.02, 3.7] },
   cabin: { az: 0.3, el: 0.02, D: 15, at: [6.2, 0.3, 0.6] }, tail: { az: -0.72, el: 0.12, D: 21, at: [-11, 2.4, 0] }, gear: { az: 0.6, el: -0.03, D: 13, at: [0.6, -1.6, 1.2] },
 };
-export interface Layout { W: number; H: number; arrive: number; cabin: number; everest: number; aircraft: number; takeoff: number; routes: number; end: number }
+export interface Layout { W: number; H: number; sky: number; arrive: number; cabin: number; everest: number; aircraft: number; takeoff: number; routes: number; end: number }
 export type Chapter = 'sky' | 'arrive' | 'cabin' | 'view' | 'craft' | 'takeoff' | 'map';
 const M4 = new THREE.Matrix4(), UP = new THREE.Vector3(0, 1, 0), va = new THREE.Vector3(), vb = new THREE.Vector3(), qa = new THREE.Quaternion();
 const facing = (from: THREE.Vector3, to: THREE.Vector3, q: THREE.Quaternion) => q.setFromRotationMatrix(M4.lookAt(from, to, UP));
@@ -58,7 +58,7 @@ export class Director {
   private goal = { x: -98, z: -25, D: 1230 }; private c = { ...PARTS.all, at: [...PARTS.all.at] }; private turn = 0; private gearDown = 0;
   private path: THREE.CatmullRomCurve3; private home: THREE.Vector3; curve?: THREE.QuadraticBezierCurve3; curveKey = '';
   constructor(private w: World) {
-    this.path = new THREE.CatmullRomCurve3([[85.62, 27.72, 6.5], [86.32, 27.6, 6.7], [86.93, 27.66, 7.0]].map(([lo, la, h]) => new THREE.Vector3(wx(lo), h, wz(la))));
+    this.path = new THREE.CatmullRomCurve3([[86.12, 27.64, 6.4], [86.55, 27.60, 6.7], [86.93, 27.66, 7.0]].map(([lo, la, h]) => new THREE.Vector3(wx(lo), h, wz(la))));
     const a = AIRPORTS.PKR; this.home = new THREE.Vector3(wx(a.lon), w.heightAt(a.lon, a.lat) + 0.03, wz(a.lat)); this.y = scrollY;
   }
   get narrow() { return this.L.W < 860; }
@@ -125,15 +125,17 @@ export class Director {
     o.T.lerpVectors(a.T, b.T, k); o.P.lerpVectors(a.P, b.P, k); if (big) o.P.lerp(o.T, clamp((1 - t) * 0.999 * (1 - t * t)));
     for (const q of ['az', 'el', 'fov', 'sx', 'sy', 'ex', 'pitch', 'roll', 'map', 'throttle', 'gear', 'landing'] as const) o[q] = lerp(a[q], b[q], t);
     let dy = (b.yaw - a.yaw) % (Math.PI * 2); if (dy > Math.PI) dy -= Math.PI * 2; if (dy < -Math.PI) dy += Math.PI * 2; o.yaw = a.yaw + dy * t; o.cloud = lerp(a.cloud, b.cloud, big ? clamp(t * 1.8) : t); o.clouds = lerp(a.clouds, b.clouds, t); o.show = a.show || b.show; o.apron = a.apron && t < 0.5; o.cabin = false;
-    this.orbit(o); if (big) { qa.copy(a.aim).slerp(o.aim, clamp(t * 3)); if (t < 0.34) o.aim.copy(qa); } return o;
+    if (big && a.apron) o.el = lerp(a.el, b.el, ease(span(t, 0, 0.26))); // climb first, pull back second, so the camera clears the hills around the airport
+    this.orbit(o); if (big && a.apron) { const lat = LAT0 - o.eye.z / KZ, lon = o.eye.x / KX + LON0; let g = 0; for (const [i, j] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) g = Math.max(g, this.w.heightAt(lon + i * 0.004, lat + j * 0.004)); const low = g * o.ex + 0.06; if (o.eye.y < low && t > 0.03) { o.eye.y = lerp(o.eye.y, low, span(t, 0.03, 0.12)); facing(o.eye, o.T, o.aim); } }
+    if (big) { qa.copy(a.aim).slerp(o.aim, clamp(t * 3)); if (t < 0.34) o.aim.copy(qa); } return o;
   }
 
   point(c: string) { const a = AIRPORTS[c]; return new THREE.Vector3(wx(a.lon), this.w.heightAt(a.lon, a.lat) * EX.map + 0.6, wz(a.lat)); }
   arc(a: string, b: string) { const p = this.point(a), q = this.point(b), m = p.clone().add(q).multiplyScalar(0.5); m.y = Math.max(p.y, q.y) + 8 + p.distanceTo(q) * 0.3; return new THREE.QuadraticBezierCurve3(p, m, q); }
 
-  private mood(a: Mood, b: Mood, t: number, pick: number) {
+  private mood(a: Mood, b: Mood, t: number) {
     const A = MOODS[a], B = MOODS[b], U = this.w.U; for (const [u, k] of [['uZenith', 'zen'], ['uHorizon', 'hor'], ['uFog', 'fog'], ['uGlow', 'glow'], ['uSunCol', 'sun'], ['uAmb', 'amb']] as const) U[u].value.lerpColors(A[k], B[k], t);
-    U.uSunDir.value.lerpVectors(A.dir, B.dir, t).normalize(); U.uShade.value.set(lerp(A.shade[0], B.shade[0], t), lerp(A.shade[1], B.shade[1], t)); U.uFogD.value = Math.exp(lerp(Math.log(A.fogD), Math.log(B.fogD), t)); U.uFogH.value = lerp(A.fogH, B.fogH, t); U.uSunPick.value = pick; this.dusk = lerp(A.dusk, B.dusk, t);
+    U.uSunDir.value.lerpVectors(A.dir, B.dir, t).normalize(); U.uShade.value.set(lerp(A.shade[0], B.shade[0], t), lerp(A.shade[1], B.shade[1], t)); U.uFogD.value = Math.exp(lerp(Math.log(A.fogD), Math.log(B.fogD), t)); U.uFogH.value = lerp(A.fogH, B.fogH, t); this.dusk = lerp(A.dusk, B.dusk, t);
   }
 
   /** Works out this frame's shot. Returns null when the page below covers the scene. */
@@ -142,16 +144,16 @@ export class Director {
     this.y = quality.still || Math.abs(scrollY - this.y) > L.H * 3 ? scrollY : damp(this.y, scrollY, 5.2, dt); const y = this.y; // a slow, heavy camera
     this.way = getRoute().side === 'left' ? 1 : -1; this.flip = clamp(this.flip + this.way * (quality.still ? 1 : dt / 2.6)); if (y > L.end + 4) return null;
     const v = this.veil; v[3] = 0; const at = (r: number, g: number, b: number, a: number) => { if (a > v[3]) { v[0] = r; v[1] = g; v[2] = b; v[3] = a; } }; this.p = 0; let o: Shot;
-    if (y < L.arrive) { this.chapter = 'sky'; this.w.use('annapurna'); const u = clamp(y / L.arrive); o = this.sky(u); this.mood('golden', 'golden', 0, 0); at(222, 220, 230, u < CLOUD ? ease(span(u, 0.40, CLOUD - 0.03)) : 1 - ease(span(u, CLOUD + 0.01, CLOUD + 0.17))); }
-    else if (y < L.cabin) { this.chapter = 'arrive'; this.w.use('annapurna'); const q = span(y, L.arrive, L.cabin); o = this.arrive(q); this.mood('golden', 'golden', 0, 0); at(9, 11, 16, span(q, 0.92, 0.985)); }
-    else if (y < L.everest) { this.chapter = 'cabin'; this.w.use('range'); const q = span(y, L.cabin, L.everest); o = this.cabin(q); this.mood('morning', 'morning', 0, 1); at(9, 11, 16, 1 - span(q, 0.0, 0.07)); }
+    if (y < L.arrive) { this.chapter = 'sky'; this.w.use('annapurna'); const u = span(y, L.sky, L.arrive); o = this.sky(u); this.mood('golden', 'golden', 0); at(222, 220, 230, u < CLOUD ? ease(span(u, 0.40, CLOUD - 0.03)) : 1 - ease(span(u, CLOUD + 0.01, CLOUD + 0.17))); }
+    else if (y < L.cabin) { this.chapter = 'arrive'; this.w.use('annapurna'); const q = span(y, L.arrive, L.cabin); o = this.arrive(q); this.mood('golden', 'golden', 0); at(9, 11, 16, span(q, 0.92, 0.985)); }
+    else if (y < L.everest) { this.chapter = 'cabin'; this.w.use('everest'); const q = span(y, L.cabin, L.everest); o = this.cabin(q); this.mood('morning', 'morning', 0); at(9, 11, 16, 1 - span(q, 0.0, 0.07)); }
     else if (y < L.takeoff - L.H * 0.5) {
-      this.w.use('range'); this.p = span(y, L.everest, L.aircraft - L.H); const c = ease(span(y, L.aircraft - L.H, L.aircraft - L.H * 0.1)), a = this.view(this.p); this.chapter = c > 0.4 ? 'craft' : 'view';
+      this.w.use('everest'); this.p = span(y, L.everest, L.aircraft - L.H); const c = ease(span(y, L.aircraft - L.H, L.aircraft - L.H * 0.1)), a = this.view(this.p); this.chapter = c > 0.4 ? 'craft' : 'view';
       if (c <= 0) o = a; else { const b = this.craftShot(dt, span(y, L.aircraft - L.H * 0.1, L.takeoff - L.H)); o = b; if (c < 1) { o = this.s.a; const k = o.T; Object.assign(o, { ...b, T: k, eye: o.eye, aim: o.aim, P: o.P }); o.T.copy(b.T); o.P.copy(b.P); o.P.x -= (1 - c) * 0.06; o.eye.lerpVectors(a.eye, b.eye, c); o.aim.slerpQuaternions(a.aim, b.aim, c); o.fov = lerp(a.fov, b.fov, c); o.sx = b.sx * c; o.sy = b.sy * c; } }
-      this.mood('morning', 'morning', 0, 1); at(255, 226, 184, ease(span(y, L.takeoff - L.H * 1.0, L.takeoff - L.H * 0.55)));
+      this.mood('morning', 'morning', 0); at(255, 226, 184, ease(span(y, L.takeoff - L.H * 1.0, L.takeoff - L.H * 0.55)));
     } else {
       this.w.use('annapurna'); const m = span(y, L.routes - L.H * 1.0, L.routes), t = span(y, L.takeoff - L.H * 0.5, L.routes - L.H * 1.0), a = this.takeoff(t), e = ease(m); o = m <= 0 ? a : m >= 1 ? this.map(dt) : this.blend(a, this.map(dt), e, this.s.a);
-      this.mood('runway', 'map', span(e, 0.1, 0.6), 0); this.chapter = m > 0.5 ? 'map' : 'takeoff'; at(255, 226, 184, 1 - ease(span(t, 0, 0.12)));
+      this.mood('runway', 'map', span(e, 0.1, 0.6)); this.chapter = m > 0.5 ? 'map' : 'takeoff'; at(255, 226, 184, 1 - ease(span(t, 0, 0.12)));
     }
     this.mapOn = clamp((o.map - 0.78) / 0.22); this.groundY = this.home.y * o.ex; return o;
   }

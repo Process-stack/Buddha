@@ -95,7 +95,7 @@ function Stage({ world }: { world: World }) {
 
     // volume clouds for the big skies; the light version keeps flat sheets in the Everest valleys
     const valley = !quality.low && o.cloud > 0.01 && o.clouds < 0.01; if (valley) U.uCloud.value = 0;
-    sky3d.draw(gl, cam, valley ? o.cloud * (1 - o.map) : o.clouds, valley ? 0.47 : o.cover, valley ? [2.7, 4.3] : o.band);
+    sky3d.draw(gl, cam, valley ? o.cloud * (1 - o.map) : o.clouds, valley ? 0.50 : o.cover, valley ? [3.1, 5.0] : o.band);
     world.view(o.D > 160, cam.position); hud.frame(o, cam, dt);
     if (post) { post.near.enabled = o.show; post.c.render(dt); } else { gl.autoClear = false; gl.clear(); gl.render(scene, cam); if (o.show) { gl.clearDepth(); gl.render(hangar, cam2); } }
     if (!shown.current) { shown.current = true; document.body.classList.add('ready'); (window as { __ready?: boolean }).__ready = true; }

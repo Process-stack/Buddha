@@ -1,5 +1,5 @@
 // The terrain, sky and cloud of Nepal as shaders. 1 unit = 1 km, x = east, z = south.
-// Elevation is Copernicus data; the sky occlusion and mountain shadows were ray traced in Blender (blender/bake_for_web.py).
+// Elevation is Copernicus data; the surface, sky occlusion and mountain shadows are worked out from it (blender/mountain_detail.py).
 import * as THREE from 'three';
 import { BORDER } from '../data/border';
 import { resolve, url } from '../lib/assets';
@@ -100,21 +100,22 @@ export const AIR = /* glsl */`
 `;
 
 export type World = Awaited<ReturnType<typeof buildWorld>>;
-export type Range = 'annapurna' | 'range';
+export type Range = 'annapurna' | 'everest';
 
 export async function buildWorld({ low = false } = {}) {
   const T = (await (await fetch(resolve(url('/terrain/meta.json')))).json()) as Record<'nepal' | Range, Grid>;
-  const [hN, hA, hE] = await Promise.all((['nepal', 'annapurna', 'range'] as const).map((n) => unpack(n, T[n])));
+  const [hN, hA, hE] = await Promise.all((['nepal', 'annapurna', 'everest'] as const).map((n) => unpack(n, T[n])));
   const tex = (p: string) => new Promise<THREE.Texture>((ok, no) => new THREE.TextureLoader().load(url(p), ok, undefined, no));
-  const [ground, lightA, lightE] = await Promise.all(['/terrain/ground.webp', '/terrain/light_annapurna.webp', '/terrain/light_range.webp'].map(tex));
-  for (const t of [lightA, lightE]) { t.flipY = false; t.anisotropy = 4; t.needsUpdate = true; }
+  const z = low ? '_s' : ''; // the light version uses half-size pictures
+  const [ground, colA, formA, colE, formE] = await Promise.all(['ground', `annapurna_colour${z}`, `annapurna_form${z}`, `everest_colour${z}`, `everest_form${z}`].map((n) => tex(`/terrain/${n}.webp`)));
+  for (const t of [colA, formA, colE, formE]) { t.flipY = false; t.anisotropy = 16; t.needsUpdate = true; } colA.colorSpace = colE.colorSpace = THREE.SRGBColorSpace;
   const box = (b: Box) => new THREE.Vector4(wx(b[0]), wz(b[3]), wx(b[2]), wz(b[1]));
   const bN = box(T.nepal.bbox), noise = noiseTexture();
-  const fine = { annapurna: { t: heightTexture(hA, T.annapurna), b: box(T.annapurna.bbox), l: lightA }, range: { t: heightTexture(hE, T.range), b: box(T.range.bbox), l: lightE } };
+  const fine = { annapurna: { t: heightTexture(hA, T.annapurna), b: box(T.annapurna.bbox), c: colA, f: formA }, everest: { t: heightTexture(hE, T.everest), b: box(T.everest.bbox), c: colE, f: formE } };
   ground.colorSpace = THREE.SRGBColorSpace; ground.flipY = false; ground.anisotropy = 8; ground.needsUpdate = true;
 
   const U = {
-    tN: { value: heightTexture(hN, T.nepal) }, tF: { value: fine.annapurna.t }, bN: { value: bN }, bF: { value: fine.annapurna.b }, tL: { value: fine.annapurna.l }, uSunPick: { value: 0 },
+    tN: { value: heightTexture(hN, T.nepal) }, tF: { value: fine.annapurna.t }, bN: { value: bN }, bF: { value: fine.annapurna.b }, tC: { value: fine.annapurna.c }, tS: { value: fine.annapurna.f },
     tG: { value: ground }, tB: { value: borderTexture(T.nepal.bbox) }, tZ: { value: noise },
     uSunDir: { value: new THREE.Vector3(1, 0.3, 0.4).normalize() }, uSunCol: { value: new THREE.Color() }, uZenith: { value: new THREE.Color() }, uHorizon: { value: new THREE.Color() },
     uFog: { value: new THREE.Color() }, uGlow: { value: new THREE.Color() }, uAmb: { value: new THREE.Color() },
@@ -136,19 +137,25 @@ export async function buildWorld({ low = false } = {}) {
   // land
   const landMat = (hole: boolean) => new THREE.ShaderMaterial({
     uniforms: U, defines: (hole ? { HOLE: 1 } : {}) as Record<string, number>,
-    vertexShader: `varying vec3 vP; varying vec4 vL; ${SAMPLE} uniform float uEx;
-      void main(){ vec4 w=modelMatrix*vec4(position,1.); vL=land(w.xz); w.y=vL.x*uEx; vP=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
+    vertexShader: `varying vec3 vP; varying vec4 vL; ${SAMPLE} uniform float uEx,uHole;
+      void main(){ vec4 w=modelMatrix*vec4(position,1.); vL=land(w.xz); w.y=vL.x*uEx; vP=w.xyz;
+        #ifdef HOLE
+          // the wide mesh carries on under the detailed block for a few km, sinking as it goes, so no crack can open between the two
+          { vec2 q=uvIn(bF,w.xz), e=min(q,1.-q)*(bF.zw-bF.xy); w.y-=uHole*smoothstep(0.,4.,min(e.x,e.y))*.5*uEx; }
+        #endif
+        gl_Position=projectionMatrix*viewMatrix*w; }`,
     fragmentShader: `varying vec3 vP; varying vec4 vL; ${SAMPLE} ${AIR}
-      uniform sampler2D tG,tB,tZ,tL; uniform float uSunPick; uniform vec3 uAmb; uniform vec2 uShade; uniform float uMap,uHole;
+      uniform sampler2D tG,tB,tZ,tC,tS; uniform vec3 uAmb; uniform vec2 uShade; uniform float uMap,uHole;
       void main(){
         #ifdef HOLE
-          if(uHole>.5){ vec2 q=uvIn(bF,vP.xz); if(q.x>.004&&q.y>.004&&q.x<.996&&q.y<.996) discard; }
+          if(uHole>.5){ vec2 q=uvIn(bF,vP.xz), i=min(q,1.-q)*(bF.zw-bF.xy); if(min(i.x,i.y)>5.) discard; }
         #endif
-        vec4 L=land(vP.xz); vec2 uvn=uvIn(bN,vP.xz); float dist=length(vP-cameraPosition);
+        vec4 L=land(vP.xz); float mf=inF(vP.xz)*(1.-uMap); vec2 uf=uvIn(bF,vP.xz); vec3 form=mf>0.?texture2D(tS,uf).rgb:vec3(.5,.5,1.);
+        { vec2 e=form.rg*2.-1.; vec2 fs=sign(e)*e*e*4.; L.yz=mix(L.yz,fs,mf); } vec2 uvn=uvIn(bN,vP.xz); float dist=length(vP-cameraPosition);
         vec4 z1=texture2D(tZ,vP.xz*.043), z2=texture2D(tZ,vP.xz*.31), z3=texture2D(tZ,vP.xz*1.7);
         float near=exp(-dist*.013), slope=length(L.yz);
         // break up the sampled slopes with fine ridging where the ground is steep
-        vec2 dn=(vec2(z2.g-.5,z2.r-.5)*.55+vec2(z3.g-.5,z3.b-.5)*.6*near)*min(slope+.12,1.1)*(1.-uMap*.75)*1.75; vec4 z4=texture2D(tZ,vP.xz*.83+.37); dn+=(vec2(z4.b,z4.g)-.5)*.42*near*(1.-uMap)*min(slope+.1,.9);
+        vec2 dn=(vec2(z2.g-.5,z2.r-.5)*.55+vec2(z3.g-.5,z3.b-.5)*.6*near)*min(slope+.12,1.1)*(1.-uMap*.75)*1.75; vec4 z4=texture2D(tZ,vP.xz*.83+.37); dn+=(vec2(z4.b,z4.g)-.5)*.42*near*(1.-uMap)*min(slope+.1,.9); dn*=1.-mf*.72;
         vec2 sl=(L.yz+dn)*uEx; vec3 N=normalize(vec3(-sl.x,1.,-sl.y));
         vec3 g=texture2D(tG,uvn).rgb; float lum=dot(g,vec3(.3,.6,.1));
         g=mix(vec3(lum),g,mix(1.05,.8,uMap))*mix(1.6,1.5,uMap)+vec3(.008,.012,.007);
@@ -170,7 +177,15 @@ export async function buildWorld({ low = false } = {}) {
         float ndl=max(dot(N,uSunDir),0.);
         float reach=smoothstep(uShade.x,uShade.y,vP.y/uEx+(z1.r-.5)*.6);
         float ao=mix(.42,1.18,L.w), shade=1.;
-        float mf=inF(vP.xz)*(1.-uMap); if(mf>0.){ vec3 bk=texture2D(tL,uvIn(bF,vP.xz)).rgb; ao=mix(ao,.22+.95*bk.r,mf); shade=mix(1.,smoothstep(.06,.8,mix(bk.g,bk.b,uSunPick)),mf); }
+        if(mf>0.){ // surface, sun and sky worked out offline from the survey (blender/mountain_detail.py)
+          vec3 ph=texture2D(tC,uf).rgb; // sharper than the picture itself: break rock and snow apart again along the grain of each face
+          vec3 w3=vec3(vP.x,vP.y/uEx,vP.z); float ax=smoothstep(.3,.7,abs(L.y)/(abs(L.y)+abs(L.z)+1e-3)), steep=smoothstep(.40,.95,slope);
+          vec4 c0=mix(texture2D(tZ,w3.xy*vec2(.34,.17)),texture2D(tZ,w3.zy*vec2(.34,.17)),ax), c1=mix(texture2D(tZ,w3.xy*vec2(1.1,.5)),texture2D(tZ,w3.zy*vec2(1.1,.5)),ax), c2=mix(texture2D(tZ,w3.xy*vec2(3.9,1.9)),texture2D(tZ,w3.zy*vec2(3.9,1.9)),ax);
+          float face=c0.g*.42+c1.g*.34+c2.g*.24, flat_=z2.g*.3+z3.g*.4+z4.b*.3, det=mix(flat_,face,steep)-.5;
+          float l=dot(ph,vec3(.3,.6,.1)), high=smoothstep(3.7,4.5,L.x), s0=smoothstep(.09,.60,l); float s1=smoothstep(.40,.60,s0+det*1.5);
+          vec3 stone=mix(ph,vec3(.088,.085,.084),smoothstep(.10,.30,l))*clamp(1.+det*4.6,.30,2.2); vec3 firn=mix(ph,vec3(.78,.82,.88),.6)*(1.+det*.16);
+          ph=mix(ph*clamp(1.+det*mix(2.1,1.2,steep),.4,1.7),mix(stone,firn,s1),high);
+          vec2 kick=vec2(c1.g-.5,c0.g-.5)*steep*(1.-s1*.6)*high*1.1; L.yz+=kick*(.6+.4*near); alb=mix(alb,ph,mf); ao=mix(ao,1.,mf); shade=mix(1.,form.b,mf); }
         vec3 lit=uSunCol*ndl*reach*shade*mix(1.,ao,.35)+uAmb*(.55+.45*N.y)*ao+uSunCol*.045*reach;
         vec3 col=alb*lit;
         // map view: Nepal in colour, neighbours pale
@@ -186,14 +201,19 @@ export async function buildWorld({ low = false } = {}) {
         #include <colorspace_fragment>
       }`,
   });
-  const patch = (b: THREE.Vector4, nx: number, nz: number, mat: THREE.Material) => {
+  /** focus: [x, z] in 0-1 where the mesh is packed tighter, so skylines stay sharp where the camera looks. */
+  const patch = (b: THREE.Vector4, nx: number, nz: number, mat: THREE.Material, focus?: [number, number]) => {
     const g = new THREE.PlaneGeometry(b.z - b.x, b.w - b.y, nx, nz); g.rotateX(-Math.PI / 2); g.translate((b.x + b.z) / 2, 0, (b.y + b.w) / 2);
+    if (focus) { // squeeze rows and columns towards the focus
+      const pull = (u: number, c: number) => { const k = 0.62, d = u < c ? c : 1 - c, t = (u - c) / d; return c + d * t * (1 - k + k * t * t); }, p = g.attributes.position as THREE.BufferAttribute, w = b.z - b.x, h = b.w - b.y;
+      for (let i = 0; i < p.count; i++) p.setXYZ(i, b.x + w * pull((p.getX(i) - b.x) / w, focus[0]), 0, b.y + h * pull((p.getZ(i) - b.y) / h, focus[1]));
+    }
     const m = new THREE.Mesh(g, mat); m.frustumCulled = false; scene.add(m); return m;
   };
   const wide = patch(bN, low ? 580 : 870, low ? 306 : 460, landMat(true));
   const coarse = patch(bN, 420, 222, wide.material);
   const solid = landMat(false);
-  const near = { annapurna: patch(fine.annapurna.b, low ? 460 : 919, low ? 310 : 619, solid), range: patch(fine.range.b, low ? 600 : 1000, low ? 337 : 560, solid) };
+  const near = { annapurna: patch(fine.annapurna.b, low ? 490 : 1050, low ? 304 : 650, solid, [0.46, 0.42]), everest: patch(fine.everest.b, low ? 535 : 1120, low ? 304 : 636, solid, [0.70, 0.42]) };
 
   // cloud lying in the valleys: stacked sheets that thin out with height and stop at the hillsides
   const N = low ? 8 : 14, clouds = new THREE.Group(), cg = new THREE.PlaneGeometry(420, 420, 1, 1); cg.rotateX(-Math.PI / 2);
@@ -226,7 +246,7 @@ export async function buildWorld({ low = false } = {}) {
   };
   const inside = (b: Box, lon: number, lat: number) => lon > b[0] && lon < b[2] && lat > b[1] && lat < b[3];
   /** Ground height in km at a place. */
-  const heightAt = (lon: number, lat: number) => (inside(T.annapurna.bbox, lon, lat) ? pick(hA, T.annapurna, lon, lat) : inside(T.range.bbox, lon, lat) ? pick(hE, T.range, lon, lat) : pick(hN, T.nepal, lon, lat));
+  const heightAt = (lon: number, lat: number) => (inside(T.annapurna.bbox, lon, lat) ? pick(hA, T.annapurna, lon, lat) : inside(T.everest.bbox, lon, lat) ? pick(hE, T.everest, lon, lat) : pick(hN, T.nepal, lon, lat));
   /** The highest sample close to a peak's listed position: [lon, lat, km]. */
   const summit = (lon: number, lat: number) => { let best = [lon, lat, -1]; for (let a = -0.02; a <= 0.02; a += 0.0014) for (let b = -0.02; b <= 0.02; b += 0.0014) { const h = heightAt(lon + a, lat + b); if (h > best[2]) best = [lon + a, lat + b, h]; } return best; };
 
@@ -234,9 +254,9 @@ export async function buildWorld({ low = false } = {}) {
   return {
     scene, U, sky, clouds, heightAt, summit,
     /** Which detailed block of mountains is in play. */
-    use(r: Range) { if (r === active) return; active = r; U.tF.value = fine[r].t; U.bF.value = fine[r].b; U.tL.value = fine[r].l; },
+    use(r: Range) { if (r === active) return; active = r; U.tF.value = fine[r].t; U.bF.value = fine[r].b; U.tC.value = fine[r].c; U.tS.value = fine[r].f; },
     view(isMap: boolean, cam: THREE.Vector3) {
-      wide.visible = isMap; coarse.visible = !isMap; U.uHole.value = isMap ? 0 : 1; near.annapurna.visible = !isMap && active === 'annapurna'; near.range.visible = !isMap && active === 'range';
+      wide.visible = isMap; coarse.visible = !isMap; U.uHole.value = isMap ? 0 : 1; near.annapurna.visible = !isMap && active === 'annapurna'; near.everest.visible = !isMap && active === 'everest';
       clouds.visible = U.uCloud.value > 0.01; clouds.position.set(cam.x, 0, cam.z);
       const y = cam.y / U.uEx.value; // draw the sheets back to front from either side
       for (const m of clouds.children as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>[]) m.renderOrder = 20 - Math.abs(m.material.uniforms.uY.value - y) * 4;
@@ -244,7 +264,7 @@ export async function buildWorld({ low = false } = {}) {
     dispose() {
       scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); ([] as THREE.Material[]).concat(m.material).forEach((q) => q.dispose()); } });
       for (const u of Object.values(U)) if ((u.value as THREE.Texture)?.isTexture) (u.value as THREE.Texture).dispose();
-      for (const f of Object.values(fine)) { f.t.dispose(); f.l.dispose(); }
+      for (const f of Object.values(fine)) { f.t.dispose(); f.c.dispose(); f.f.dispose(); }
     },
   };
 }

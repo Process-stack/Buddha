@@ -1,12 +1,11 @@
 """bake_for_web.py: turns the Cycles look into one glTF for the web (Blender 4.x).
 
 blender -b atr72_lookdev.blend -P bake_for_web.py -- [--size 4096] [--orm-size 2048] [--samples 16]
-                                                     [--ao-samples 64] [--terrain] [--only-terrain] [--only-contact]
+                                                     [--ao-samples 64] [--only-contact]
 
 Writes  exports/textures/atr72_basecolor.png (sRGB), atr72_normal.png, atr72_orm.png (Non-Color)
         exports/atr72_realistic.glb          (+Y up, tangents, Draco)  and a copy in ../public/models
         ../public/textures/contact.webp      (ground shadow under the parked aircraft)
-        ../public/terrain/light_*.webp       (R sky occlusion, G golden sun, B morning sun) with --terrain
 """
 import bpy, json, math, os, re, shutil, sys, time
 import numpy as np
@@ -149,30 +148,11 @@ def export(imgs):
     shutil.copy(path, os.path.join(PUB, 'models', 'atr72_realistic.glb')); info = {'triangles': tris, 'megabytes': round(os.path.getsize(path) / 1e6, 2), 'meshes': sorted(o.name for o in obs)}
     json.dump(info, open(os.path.join(OUT, 'atr72_realistic.json'), 'w'), indent=1); print('\n==== EXPORT ====\n%s\nTriangles: %s\nFile size: %.2f MB\n================' % (path, format(tris, ','), info['megabytes']))
 
-def bake_terrain(exag=1.3):
-    """Ray-traced sky occlusion and mountain shadows for the terrain. The site shades the ground live and multiplies this in."""
-    sys.path.insert(0, HERE); import nepal_terrain as nt; from mathutils import Vector
-    for o in bpy.data.objects: o.hide_render = True
-    mat = bpy.data.materials.get('Mat_TerrainBake') or bpy.data.materials.new('Mat_TerrainBake'); mat.use_nodes = True
-    if not S.world: S.world = bpy.data.worlds.new('W')
-    S.world.light_settings.distance = 14; sun = bpy.data.objects.new('RIG_TerrainSun', bpy.data.lights.new('RIG_TerrainSun', 'SUN')); S.collection.objects.link(sun); sun.data.angle = math.radians(1.6); sun.data.energy = math.pi
-    for name in ('annapurna', 'range'):
-        m = nt.META[name]; W0, S0, E0, N0 = m['bbox']; wide = nt.mesh('nepal', exag, 2, 0, (W0 + .01, S0 + .01, E0 - .01, N0 - .01)); wide.data.materials.append(mat); o = nt.mesh(name, exag); o.data.materials.append(mat); w, h = m['w'], m['h']; n = mat.node_tree.nodes.get('BAKE_TARGET') or mat.node_tree.nodes.new('ShaderNodeTexImage'); n.name = 'BAKE_TARGET'; mat.node_tree.nodes.active = n; out = np.ones((h, w, 3), np.float32)
-        def run(kind, spp, **k):
-            i = bpy.data.images.get('tmp_t'); i and bpy.data.images.remove(i); i = bpy.data.images.new('tmp_t', w, h, float_buffer=True); i.colorspace_settings.name = 'Non-Color'; n.image = i; S.cycles.samples = spp; S.cycles.use_adaptive_sampling = False; select([o]); t = time.time(); bpy.ops.object.bake(type=kind, use_clear=True, margin=0, **k); print('terrain', name, kind, '%.0fs' % (time.time() - t), flush=True); return px(i)[..., 0].copy()
-        sun.hide_render = True; out[..., 0] = run('AO', 48); sun.hide_render = False; nz = None
-        for c, k in ((1, 'golden'), (2, 'morning')):
-            d = Vector(nt.sun_dir(k)); sun.rotation_euler = d.to_track_quat('Z', 'Y').to_euler(); lit = run('DIFFUSE', 6, pass_filter={'DIRECT'})
-            a = nt.grid(name) / 1000 * exag; b = m['bbox']; gy, gx = np.gradient(a, (b[3] - b[1]) * nt.KY / h, (b[2] - b[0]) * nt.KX / w); nx, ny, nzv = -gx, gy, np.ones_like(a); L = np.sqrt(nx * nx + ny * ny + 1); ndl = np.clip((nx * d.x + ny * d.y + nzv * d.z) / L, 0, 1)[::-1]
-            out[..., c] = np.where(ndl > .03, np.clip(lit / .8 / np.maximum(ndl, .03), 0, 1), .5)   # keep only the cast shadow; the slope shading is live
-        save_webp(out[::-1], os.path.join(PUB, 'terrain', 'light_%s.webp' % name), 84); bpy.data.objects.remove(o); bpy.data.objects.remove(wide)
-    bpy.data.objects.remove(sun)
 
 def main():
     S.render.engine = 'CYCLES'
-    if '--only-terrain' not in ARGS:
+    if True:
         if 'Mat_Exhaust_Soot' not in bpy.data.materials or not bpy.data.materials['Mat_Livery_Paint'].use_nodes: raise SystemExit('Run realistic_atr_shaders.py first')
         if '--only-contact' in ARGS: bake_contact(); return
         imgs = bake_aircraft(); bake_contact(); export(imgs)
-    if '--terrain' in ARGS or '--only-terrain' in ARGS: bake_terrain()
 if __name__ == '__main__': main()
