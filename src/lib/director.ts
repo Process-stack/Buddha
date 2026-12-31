@@ -1,7 +1,7 @@
 // Decides, from the scroll position, where the camera and aircraft are and what the light is doing.
 import * as THREE from 'three';
 import { AIRPORTS } from '../data/flights';
-import { LAT0, LON0, KX, KZ, wx, wz, type World } from '../scene/world';
+import { EVEREST_EX, LAT0, LON0, KX, KZ, everestPath, wx, wz, type World } from '../scene/world';
 import { craft, getRoute, routeSince, type Part } from './store';
 import { clamp, damp, ease, lerp, span } from './maths';
 import { quality } from './quality';
@@ -18,7 +18,7 @@ const MOODS = {
   morning: { zen: C('#1c5fb8', 1.15), hor: C('#cfe0f2', 1.35), fog: C('#a9c3e4', 1.2), glow: C('#ffd9a0', 0.7), sun: C('#ffeeda', 3.8), amb: C('#6f9ae0', 0.85), dir: sun(1.3, 0.36), shade: [-9, -8], fogD: 0.0135, fogH: 2.1, dusk: 0.35 },
 };
 type Mood = keyof typeof MOODS;
-const EX = { ground: 1.15, climb: 1.3, map: 3.4, view: 1.28 }; // vertical exaggeration per shot
+const EX = { ground: 1.15, climb: 1.3, map: 3.4, view: EVEREST_EX }; // vertical exaggeration per shot
 
 export interface Shot {
   T: THREE.Vector3; D: number; az: number; el: number; fov: number; sx: number; sy: number; ex: number;
@@ -58,7 +58,7 @@ export class Director {
   private goal = { x: -98, z: -25, D: 1230 }; private c = { ...PARTS.all, at: [...PARTS.all.at] }; private turn = 0; private gearDown = 0;
   private path: THREE.CatmullRomCurve3; private home: THREE.Vector3; curve?: THREE.QuadraticBezierCurve3; curveKey = '';
   constructor(private w: World) {
-    this.path = new THREE.CatmullRomCurve3([[86.12, 27.64, 6.4], [86.55, 27.60, 6.7], [86.93, 27.66, 7.0]].map(([lo, la, h]) => new THREE.Vector3(wx(lo), h, wz(la))));
+    this.path = everestPath();
     const a = AIRPORTS.PKR; this.home = new THREE.Vector3(wx(a.lon), w.heightAt(a.lon, a.lat) + 0.03, wz(a.lat)); this.y = scrollY;
   }
   get narrow() { return this.L.W < 860; }

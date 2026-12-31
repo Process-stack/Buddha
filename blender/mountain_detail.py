@@ -44,6 +44,8 @@ def light(h, res, az, el):
 
 def run(name):
     t0 = time.time(); z = np.load(os.path.join(HERE, 'data', name + '_dem.npz')); h = z['h'].astype(F) / 2; box, res = [float(v) for v in z['box']], float(z['res']) * 1000; coarse = 1 - z['fine'].astype(F) / 255; S = h.shape
+    if 'mid' in z: # where the 90 m survey is in, carve less and give ridges back the edge that sampling took off
+        mid = z['mid'].astype(F) / 255; coarse *= 1 - .62 * mid; h += (h - G(h, 70 / res)) * .75 * mid + (h - G(h, 200 / res)) * .16 * mid
     # ---- carve: strongest where the survey was coarse, a touch everywhere
     gul = np.zeros_like(h)
     for i, (cell, amp) in enumerate(((1150, .085), (560, .095), (280, .105), (150, .10))):
@@ -51,6 +53,7 @@ def run(name):
         v, m = gullies(h, res, cell, 20 + i); k = np.clip(m - .12, 0, 1.25); hi = .55 + .45 * sm(2600, 4300, h); a = v * k * cell * amp * hi * ((.12 if cell > 300 else .55) + (.88 if cell > 300 else .45) * coarse); h = h + a; gul += v * [.30, .30, .25, .15][i]
     rough = fbm(S, 420 / res, 60, 5) - .5; h += rough * 95 * sm(.45, 1.1, G(m, 2)) * (.15 + .85 * coarse) * sm(2800, 4600, h)
     print(name, S, 'carved %.0fs' % (time.time() - t0), h.max(), flush=True)
+    if name == 'everest': np.save(os.path.join(HERE, 'data', 'everest_carved.npy'), np.round(h * 4).astype(np.uint16))   # read by everest_views.py
     gy, gx = np.gradient(h, res); slope = np.sqrt(gx * gx + gy * gy); sl2 = G(slope, 1.2); hollow = np.clip((G(h, 260 / res) - h) / 45, -1.4, 1.4); hollow2 = np.clip((G(h, 90 / res) - h) / 14, -1.4, 1.4); north = np.clip(gy / (slope + .2), -1, 1)   # row index grows southwards, so rising to the south faces north
     y, x = np.mgrid[0:S[0], 0:S[1]].astype(F); x *= res; y *= res; lat = box[3] - y / 110850; n1, n2, n3 = fbm(S, 2600 / res, 5), fbm(S, 520 / res, 6), fbm(S, 130 / res, 7, 3)
     # ---- photographs, wrapped round the cliffs by looking along whichever axis the face points

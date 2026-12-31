@@ -97,6 +97,7 @@ function Stage({ world }: { world: World }) {
     const valley = !quality.low && o.cloud > 0.01 && o.clouds < 0.01; if (valley) U.uCloud.value = 0;
     sky3d.draw(gl, cam, valley ? o.cloud * (1 - o.map) : o.clouds, valley ? 0.50 : o.cover, valley ? [3.1, 5.0] : o.band);
     world.view(o.D > 160, cam.position); hud.frame(o, cam, dt);
+    const ch = director.chapter; world.views?.update(gl, world, cam.position, ch === 'view' || ch === 'craft' || (ch === 'cabin' && director.y > director.L.cabin + (director.L.everest - director.L.cabin) * 0.05), ch === 'arrive' && director.y > (director.L.arrive + director.L.cabin) / 2, dt, quality.still);
     if (post) { post.near.enabled = o.show; post.c.render(dt); } else { gl.autoClear = false; gl.clear(); gl.render(scene, cam); if (o.show) { gl.clearDepth(); gl.render(hangar, cam2); } }
     if (!shown.current) { shown.current = true; document.body.classList.add('ready'); (window as { __ready?: boolean }).__ready = true; }
   }, 1);

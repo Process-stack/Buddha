@@ -4,7 +4,7 @@ import { join, relative } from 'node:path';
 const D = 'dist-offline', types = { glb: 'model/gltf-binary', hdr: 'application/octet-stream', bin: 'application/octet-stream', json: 'application/json', webp: 'image/webp', woff2: 'font/woff2', wasm: 'application/wasm', js: 'text/javascript', mp4: 'video/mp4' };
 const walk = (d) => readdirSync(d).flatMap((f) => { const p = join(d, f); return statSync(p).isDirectory() ? walk(p) : [p]; });
 const packed = {};
-for (const dir of ['models', 'hdri', 'terrain', 'textures', 'draco', 'fonts', 'video']) for (const p of walk(join(D, dir))) packed[relative(D, p).replaceAll('\\', '/')] = `data:${types[p.split('.').pop()]};base64,${readFileSync(p).toString('base64')}`;
+for (const dir of ['models', 'hdri', 'terrain', 'textures', 'draco', 'fonts', 'video', 'views']) for (const p of walk(join(D, dir))) packed[relative(D, p).replaceAll('\\', '/')] = `data:${types[p.split('.').pop()]};base64,${readFileSync(p).toString('base64')}`;
 let html = readFileSync(join(D, 'index.html'), 'utf8');
 const read = (u) => readFileSync(join(D, u.replace(/^\.\//, '')), 'utf8');
 html = html.replace(/<link rel="modulepreload"[^>]*>/g, '').replace(/<link rel="stylesheet"[^>]*href="([^"]+)"[^>]*>/g, (_, u) => `<style>${read(u)}</style>`);

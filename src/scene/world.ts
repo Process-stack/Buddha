@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { BORDER } from '../data/border';
 import { resolve, url } from '../lib/assets';
 import { clamp } from '../lib/maths';
+import { VIEWS, Views } from './views';
 
 export const LON0 = 85.36, LAT0 = 27.7, KX = 98.29, KZ = 110.85;
 export const wx = (lon: number) => (lon - LON0) * KX;
@@ -99,6 +100,10 @@ export const AIR = /* glsl */`
   }
 `;
 
+/** The flight past the peaks. The Blender views in public/views were rendered along the same curve (scripts/everest_path.mjs). */
+export const EVEREST_EX = 1.28;
+export const everestPath = () => new THREE.CatmullRomCurve3([[86.12, 27.64, 6.4], [86.55, 27.60, 6.7], [86.93, 27.66, 7.0]].map(([lo, la, h]) => new THREE.Vector3(wx(lo), h, wz(la))));
+
 export type World = Awaited<ReturnType<typeof buildWorld>>;
 export type Range = 'annapurna' | 'everest';
 
@@ -121,13 +126,16 @@ export async function buildWorld({ low = false } = {}) {
     uFog: { value: new THREE.Color() }, uGlow: { value: new THREE.Color() }, uAmb: { value: new THREE.Color() },
     uFogD: { value: 0.01 }, uFogH: { value: 1.6 }, uEx: { value: 1.6 }, uShade: { value: new THREE.Vector2(0, 1) }, uMap: { value: 0 }, uT: { value: 0 }, uCloud: { value: 1 }, uHole: { value: 0 }, uWind: { value: new THREE.Vector2() },
   };
+  const views = low ? null : new Views(everestPath(), EVEREST_EX), pics = views ? VIEWS : ''; if (views) Object.assign(U, views.U); // the light version keeps the live mountains
   const scene = new THREE.Scene();
 
   // sky
   const skyMat = new THREE.ShaderMaterial({
     uniforms: U, side: THREE.BackSide, depthTest: false, depthWrite: false,
     vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*position*100.,1.);}',
-    fragmentShader: `varying vec3 d;${AIR} void main(){gl_FragColor=vec4(skyCol(normalize(d)),1.);
+    fragmentShader: `varying vec3 d;${AIR}${pics} void main(){vec3 col=skyCol(normalize(d));
+      ${views ? 'if(uV.x+uV.y+uV.z>0.){ float m; vec4 k=seen(cameraPosition+normalize(d)*42.,true,m); col=mix(col,k.rgb,k.a*m); }' : ''}
+      gl_FragColor=vec4(col,1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
       }`,
@@ -144,7 +152,7 @@ export async function buildWorld({ low = false } = {}) {
           { vec2 q=uvIn(bF,w.xz), e=min(q,1.-q)*(bF.zw-bF.xy); w.y-=uHole*smoothstep(0.,4.,min(e.x,e.y))*.5*uEx; }
         #endif
         gl_Position=projectionMatrix*viewMatrix*w; }`,
-    fragmentShader: `varying vec3 vP; varying vec4 vL; ${SAMPLE} ${AIR}
+    fragmentShader: `varying vec3 vP; varying vec4 vL; ${SAMPLE} ${AIR} ${pics}
       uniform sampler2D tG,tB,tZ,tC,tS; uniform vec3 uAmb; uniform vec2 uShade; uniform float uMap,uHole;
       void main(){
         #ifdef HOLE
@@ -196,6 +204,7 @@ export async function buildWorld({ low = false } = {}) {
         col=air(col,vP,cameraPosition);
         vec2 e=min(uvn,1.-uvn)*(bN.zw-bN.xy); float edge=smoothstep(0.,60.,min(e.x,e.y));
         col=mix(uFog,col,edge);
+        ${views ? 'if(uV.x+uV.y+uV.z>0.){ float m; vec4 k=seen(vP,false,m); float on=max(uV.x,uV.y); col*=mix(vec3(1.),vec3(.60,.61,.66),on*mf); k.a=max(k.a,smoothstep(55.,75.,dist)*(1.-uV.z)); if(m>0.) col=mix(col,mix(skyCol(normalize(vP-cameraPosition)),k.rgb,k.a),m); }' : ''}
         gl_FragColor=vec4(col,1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -214,6 +223,19 @@ export async function buildWorld({ low = false } = {}) {
   const coarse = patch(bN, 420, 222, wide.material);
   const solid = landMat(false);
   const near = { annapurna: patch(fine.annapurna.b, low ? 490 : 1050, low ? 304 : 650, solid, [0.46, 0.42]), everest: patch(fine.everest.b, low ? 535 : 1120, low ? 304 : 636, solid, [0.70, 0.42]) };
+
+  // distance to the ground, for deciding what each rendered view can and cannot see
+  const probe = (m: THREE.ShaderMaterial) => new THREE.ShaderMaterial({ uniforms: U, defines: m.defines, vertexShader: m.vertexShader, fragmentShader: `varying vec3 vP; ${SAMPLE} uniform float uHole; void main(){
+        #ifdef HOLE
+          vec2 q=uvIn(bF,vP.xz), i=min(q,1.-q)*(bF.zw-bF.xy); if(min(i.x,i.y)>5.) discard;
+        #endif
+        gl_FragColor=vec4(length(vP-cameraPosition)); }` });
+  const probes = views ? [probe(wide.material as THREE.ShaderMaterial), probe(solid)] : [], grey = new THREE.Color();
+  const depth = (gl: THREE.WebGLRenderer, cam: THREE.Camera, to: THREE.WebGLRenderTarget) => {
+    const keep = { t: gl.getRenderTarget(), c: gl.getClearColor(grey).clone(), a: gl.getClearAlpha(), auto: gl.autoClear }, show = scene.children.map((o) => o.visible); scene.children.forEach((o) => { o.visible = o === coarse || o === near.everest; }); U.uHole.value = 1;
+    coarse.material = probes[0]; near.everest.material = probes[1]; gl.setRenderTarget(to); gl.setClearColor(0xffffff, 1); gl.setClearColor(new THREE.Color(400, 400, 400), 1); gl.autoClear = true; gl.render(scene, cam);
+    coarse.material = wide.material; near.everest.material = solid; scene.children.forEach((o, i) => { o.visible = show[i]; }); gl.setRenderTarget(keep.t); gl.setClearColor(keep.c, keep.a); gl.autoClear = keep.auto;
+  };
 
   // cloud lying in the valleys: stacked sheets that thin out with height and stop at the hillsides
   const N = low ? 8 : 14, clouds = new THREE.Group(), cg = new THREE.PlaneGeometry(420, 420, 1, 1); cg.rotateX(-Math.PI / 2);
@@ -252,7 +274,7 @@ export async function buildWorld({ low = false } = {}) {
 
   let active: Range = 'annapurna';
   return {
-    scene, U, sky, clouds, heightAt, summit,
+    scene, U, sky, clouds, heightAt, summit, views, depth,
     /** Which detailed block of mountains is in play. */
     use(r: Range) { if (r === active) return; active = r; U.tF.value = fine[r].t; U.bF.value = fine[r].b; U.tC.value = fine[r].c; U.tS.value = fine[r].f; },
     view(isMap: boolean, cam: THREE.Vector3) {
@@ -262,6 +284,7 @@ export async function buildWorld({ low = false } = {}) {
       for (const m of clouds.children as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>[]) m.renderOrder = 20 - Math.abs(m.material.uniforms.uY.value - y) * 4;
     },
     dispose() {
+      views?.dispose(); probes.forEach((m) => m.dispose());
       scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); ([] as THREE.Material[]).concat(m.material).forEach((q) => q.dispose()); } });
       for (const u of Object.values(U)) if ((u.value as THREE.Texture)?.isTexture) (u.value as THREE.Texture).dispose();
       for (const f of Object.values(fine)) { f.t.dispose(); f.c.dispose(); f.f.dispose(); }

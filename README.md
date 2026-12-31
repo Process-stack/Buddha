@@ -27,6 +27,7 @@ Add `?q=low` or `?q=high` to the address to force the light or full version. Pho
 | Renderer, bloom, vignette, tone mapping | `src/scene/BuddhaScene.tsx` |
 | Propellers, lamps, landing gear | `src/scene/AtrAircraft.tsx` |
 | Mountains and sky | `src/scene/HimalayaTerrain.tsx`, `src/scene/world.ts` |
+| Blender views of Everest, projected onto the live terrain | `src/scene/views.ts`, pictures in `public/views` |
 | Volume clouds | `src/scene/clouds.ts` |
 | Cabin | `src/scene/Cabin.tsx` |
 | Apron and runway | `src/scene/Tarmac.tsx` |
@@ -47,8 +48,11 @@ The opening film, then clouds, the aircraft at Pokhara, in through a cabin windo
 | `render_sky_hdr.py` | Renders `public/hdri/himalaya_golden.hdr` from the apron at Pokhara. |
 | `build_cabin.py`, then `export_cabin.py` | Models the cabin, bakes the sunrise into it and writes `public/models/cabin.glb`. |
 | `mountain_detail.py annapurna everest` | Plain Python, no Blender. Builds the mountain heights, surface and shadows in `public/terrain` from the survey data in `blender/data`. |
+| `make_everest.sh` | Run `mountain_detail.py everest` first. Renders the Everest fly-past in Cycles: 31 views along the flight and one wide view for the aircraft section, about an hour and a half on two CPU cores. It runs `everest_mesh.py` (survey, rock and snow), `everest_views.py` (Blender) and `pack_everest.py` (haze and web pictures). Set `BPY` to a Python that has `bpy` 4.5. |
 | `render_hero.py`, `cloud_volumes.py`, then `compose_hero.py` | Make the opening film, `public/video/hero.mp4`. The last two are plain Python and need ffmpeg. |
 | `build_atr72.py` | Builds the aircraft and paints its livery. Needs Pillow in Blender's Python. Skip it if you bring your own mesh. |
+
+If you change the flight path in `everestPath()` in `src/scene/world.ts`, change `scripts/everest_path.mjs` too, run it, delete `public/views` and render again.
 
 To use another ATR mesh, import it, name the moving parts as listed in `HERO` in `bake_for_web.py`, and run the same two commands.
 
@@ -61,6 +65,6 @@ To use another ATR mesh, import it, name the moving parts as listed in `HERO` in
 ## Sources
 
 - Timetable: caanepal.gov.np. Company facts: Buddha Air company profile 2024 and buddhaair.com. ATR 72-600: Online Khabar, September 2026.
-- Elevation: Copernicus DEM. Ground colour: NASA Blue Marble. Both resampled from grids in the public repository `aayushpoudel877-collab/hulaki`.
+- Elevation: Copernicus DEM. Ground colour: NASA Blue Marble. Both resampled from grids in the public repository `aayushpoudel877-collab/hulaki`. West and east of Everest: NASA SRTM v2.1, public domain, from USGS.
 - Boundary: nepal-geojson (MIT). three.js, React Three Fiber, drei (MIT), postprocessing (Zlib). Tailwind CSS (MIT), Lucide (ISC). Type: Inter (OFL) and Anek by Ek Type (OFL).
 - Rock and snow photographs: Poly Haven (CC0).

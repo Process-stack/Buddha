@@ -141,7 +141,7 @@ export default function App() {
           </div>
           <footer>
             <p>Concept design by Process Shrestha, <a href="mailto:sucprostha@gmail.com">sucprostha@gmail.com</a>. This is not the official Buddha Air website.</p>
-            <p>Mountains: contains modified Copernicus DEM data, © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018, provided under COPERNICUS by the European Union and ESA; all rights reserved. Ground colour: NASA Blue Marble. Vertical scale is exaggerated.</p>
+            <p>Mountains: contains modified Copernicus DEM data, © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018, provided under COPERNICUS by the European Union and ESA; all rights reserved. SRTM elevation: NASA/USGS. Ground colour: NASA Blue Marble. Vertical scale is exaggerated.</p>
           </footer>
         </section>
       </main>
