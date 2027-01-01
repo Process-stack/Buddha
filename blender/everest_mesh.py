@@ -9,7 +9,8 @@ import numpy as np
 from numba import njit, prange
 from scipy.ndimage import gaussian_filter as G
 HERE = os.path.dirname(os.path.abspath(__file__)); TER = os.path.join(HERE, '..', 'public', 'terrain'); F = np.float32
-LON0, LAT0, KX, KZ = 85.36, 27.7, 98.29, 110.85; EX = 1.28   # same as src/scene/world.ts and EX.view in director.ts
+LON0, LAT0, KX, KZ = 85.36, 27.7, 98.29, 110.85; EX = 1.28; SNOW = float(os.environ.get('SNOW', 0))   # SNOW 0 to 1: fresh snow for the opening picture
+# same as src/scene/world.ts and EX.view in director.ts
 wx = lambda lo: (lo - LON0) * KX * 1000
 wz = lambda la: (LAT0 - la) * KZ * 1000
 
@@ -109,9 +110,9 @@ def cover(T, xs, zs, floor, R, S, I, sl, conc, H1, col):
         for c in range(m):
             x = xs[r, c]; z = zs[r, c]; fl = floor[r, c]; h = R[r, c]; y3 = S[r, c]; s0 = I[r, c, 0]; ho = I[r, c, 1]; ho2 = I[r, c, 2]; g = I[r, c, 3]; pz = I[r, c, 4]; br = I[r, c, 5]; s = sl[r, c]; cv = conc[r, c]
             n1 = fbm(T, x, z, 2600., fl, 5); n2 = fbm(T, x + 900., z, 430., fl, 5); n3 = fb3(T, x, y3, z + 700., 95., fl * .6, 6); north = -pz   # +1 where the slope faces north
-            dry = sm(wz_(28.02), wz_(28.22), z); line = 5180 + 700 * dry - 330 * north
+            dry = sm(wz_(28.02), wz_(28.22), z); line = 5180 - 420 * SNOW + 700 * dry - 330 * north
             up = sm(-320., 520., h - line + (n1 - .5) * 900 + (n2 - .5) * 420 + ho * 190)
-            hold = 1.20 + .30 * sm(5900., 7200., h) + .34 * min(1.2, max(-1.2, cv)) + .16 * ho + .20 * north - .16 * g - .30 * sm(7700., 8500., h) * sm(.6, 1.1, s0)      # wind strips the highest ridges
+            hold = 1.20 + .52 * SNOW + .30 * sm(5900., 7200., h) + .34 * min(1.2, max(-1.2, cv)) + .16 * ho + .20 * north - .16 * g - .30 * sm(7700., 8500., h) * sm(.6, 1.1, s0)      # wind strips the highest ridges
             sn = up * (1 - sm(-.15, .13, s - hold + (n3 - .5) * .50 + (n2 - .5) * .75 + (n1 - .5) * .35)); sn = max(sn, .95 * up * sm(.55, 1.05, cv) * (1 - sm(1.9, 2.6, s)))
             # valley glaciers: flat, high, hollow; bare rubble on the lower tongues
             gl = sm(4700., 5100., h) * (1 - sm(.16, .30, s0)) * sm(.05, .55, ho); rub = gl * (1 - sm(5500., 5900., h + (n1 - .5) * 500)); sn = max(sn, gl * sm(5400., 5800., h)) * (1 - .92 * rub)

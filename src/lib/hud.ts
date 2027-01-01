@@ -46,7 +46,7 @@ export class Hud {
   /** Header colours, one-word titles and the progress line. They follow the camera, not the raw scroll, so words and picture stay together. */
   chrome() {
     const { L, veil } = this.d, H = L.H, y = clamp(this.d.y, 0, 1e9), b = document.body.classList, end = scrollY > L.end - H + 24, map = y > L.routes - H * 0.5, hero = scrollY < H - 60;
-    this.e.head.classList.toggle('on-white', end); b.toggle('light', end || map || hero);
+    this.e.head.classList.toggle('on-white', end); b.toggle('light', end || map); b.toggle('hero', hero);
     const at: Record<Place, [number, number]> = { sky: [L.sky, L.arrive], arrive: [L.arrive, L.cabin], cabin: [L.cabin, L.everest], everest: [L.everest, L.aircraft - H], aircraft: [L.aircraft - H, L.seat - H * 0.5], seat: [L.seat - H * 0.5, L.takeoff - H * 0.5], takeoff: [L.takeoff - H * 0.5, L.routes - H * 0.7] };
     let dark = 0; for (const { el, k, c } of this.stops) { const q = (y - at[c][0]) / (at[c][1] - at[c][0]), a = span(q, k[0], k[1]) * (1 - span(q, k[2], k[3])); el.style.opacity = a.toFixed(3); el.style.visibility = a > 0.01 ? 'visible' : 'hidden'; if (el.classList.contains('stop')) dark = Math.max(dark, a); }
     const [pa, push] = this.d.plate; this.e.plate.style.opacity = pa.toFixed(3); this.e.plate.style.visibility = pa > 0.002 ? 'visible' : 'hidden'; this.e.pic.style.transform = `scale(${(1 + push * 0.09).toFixed(4)})`;

@@ -108,6 +108,27 @@ class Pen:
             p = s.px((a[0] + (b[0] - a[0]) * i / max(n, 1), a[1] + (b[1] - a[1]) * i / max(n, 1))); s.h.ellipse([p[0] - 1, p[1] - 1, p[0] + 1, p[1] + 1], fill=hgt)
 def stroke(col, a=.8): return tuple(int(c * a) for c in col)
 
+# ---------------------------------------------------------------- TAIL ART
+# Our own emblem, not the airline's: the skyline round Everest worked out from the elevation data, as seen from the Kathmandu to Bhadrapur flight, simplified by hand.
+R = [[0, 0], [0.05, 0.07], [0.085, 0.045], [0.14, 0.135], [0.215, 0.075], [0.345, 0.25], [0.405, 0.2], [0.475, 0.415], [0.53, 0.285], [0.565, 0.35], [0.6, 0.27], [0.635, 0.285], [0.735, 0.135], [0.79, 0.165], [0.86, 0.105], [0.915, 0.14], [1, 0.06]]
+SHADE,DEEP=(158,178,216),(36,68,178)
+def ridge_art(poly, at, small=False):
+    """Everest, Lhotse and Makalu as they stand on the horizon of the Kathmandu to Bhadrapur flight, over a sweep of yellow. x 0 to 1, y up."""
+    rx,ry=[a for a,b in R],[b for a,b in R]; top=lambda x:float(np.interp(x,rx,ry)); g=lambda a,b,n=70:[a+(b-a)*i/(n-1) for i in range(n)]
+    lift=lambda x:.20*x*x-.02*x; grow=lambda x:min(1,(x+.02)/.26)**.8*(min(1,max(0,1-x)/.22)**.7 if small else 1); snow=lambda x:lift(x)+top(x)*grow(x); low=lambda x:lift(x)-(.012+.055*x)*(min(1,max(0,1-x)/.3+.06) if small else 1)
+    xs=sorted(set(rx)|set(g(0,1)))
+    if not small: poly([at(x-.075-.03*x,snow(x)*.90+.02*grow(x)) for x in xs]+[at(x,low(x)) for x in g(1,0)],DEEP)   # a farther range behind
+    poly([at(x,snow(x)) for x in xs]+[at(x,low(x)) for x in g(1,0)],WHITE)
+    for i in range(1,len(R)-1):   # the side of each summit away from the sun, with a broken edge down the spine
+        x,y=R[i]
+        if not(y>R[i-1][1] and y>R[i+1][1]) or y<(.2 if small else .09): continue
+        j=i+1
+        while j<len(R)-1 and R[j+1][1]<=R[j][1]+.012: j+=1
+        e=R[j][0]; w=min(e-x,.13); b=lambda t,k:at(x+w*t,low(x+w*t)+(snow(x+w*t)-low(x+w*t))*0+(snow(x)-low(x))*k)
+        poly([at(*p) for p in [(q,snow(q)) for q in [x]+[r[0] for r in R[i+1:j+1]]]]+[b(1.0,.14),b(.80,.24),b(.62,.15),b(.44,.40),b(.30,.33),b(.16,.62),b(.04,.56)],SHADE)
+    poly([at(x,low(x)-.028) for x in g(.03,1)]+[at(x,low(x)-.030-.085*x*(min(1,max(0,1-x)/.3+.04) if small else 1)) for x in g(1,.03)],GOLD)
+    if not small: poly([at(x,low(x)-.058-.085*x) for x in g(.16,1)]+[at(x,low(x)-.062-.103*x) for x in g(1,.16)],WHITE)
+
 # ---------------------------------------------------------------- FUSELAGE
 HB = 4.5
 def curve(pts, n=14):
@@ -155,8 +176,33 @@ def paint_body(side):
         if side < 0: door(3.74, 0, 1.27, 1.55); door(20.86, 0, .75, 1.72)
         else: door(3.78, .12, .56, 1.05); door(20.86, .1, .66, 1.27)
         for (s, y, w, h) in ((6.1, -.98, .5, .3), (9.4, -1.02, .4, .28), (16.9, -.95, .62, .36), (5.0, -.9, .22, .22)): q = rr(s, y, w, h, .03); p.line(q + q[:1], .007, 60)
+        # what you notice up close: seams, static ports, service hatches, rescue arrows, drains. Colour follows the paint under it.
+        def tint(q, k=.80):
+            c = p.img.getpixel((min(p.img.width - 1, max(0, int(q[0]))), min(p.img.height - 1, max(0, int(q[1]))))); return tuple(int(v * k) for v in c) if sum(c) > 260 else tuple(int(v + (255 - v) * .16) for v in c)
+        def seam(pts, w=.006, k=.80):
+            q = [p.px(a) for a in pts]; W = max(2, round(w * p.k))
+            for a, b in zip(q[:-1], q[1:]): p.c.line([a, b], fill=tint(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), k), width=W)
+        ring = lambda s, y, r, n=28: [P(s + r * math.cos(t), y + r * math.sin(t)) for t in np.linspace(0, 2 * math.pi, n)]
+        for s in (2.98, 4.75, 6.3, 7.9, 9.5, 11.0, 12.6, 14.2, 15.8, 17.4, 19.0, 20.3, 21.6, 22.9, 24.2): seam([A(s, d) for d in range(0, 181, 3)])
+        for d in (28, 62, 104, 141): seam([A(s, d) for s in np.arange(3, 24.9, .25)], .005, .86)
+        seam([A(1.02, d) for d in range(0, 181, 3)], .012, .62)                                                          # radome joint
+        for d in (55, 80, 105, 130): seam([A(s, d) for s in np.linspace(.22, .98, 8)], .010, .70)                          # lightning strips on the radome
+        def hatch(s, y, w, h, label=True):
+            q = rr(s, y, w, h, min(w, h) * .18); seam(q + q[:1], .009, .60)
+            for dx in (-.36, .36): p.poly(ring(s + dx * w, y + h * .36, .014, 10), tint(p.px(P(s, y)), .5), 70)
+            if label: p.poly([P(s - w * .3, y - h / 2 - .035), P(s + w * .3, y - h / 2 - .035), P(s + w * .3, y - h / 2 - .060), P(s - w * .3, y - h / 2 - .060)], tint(p.px(P(s, y - h / 2 - .05)), .45))
+        for h in ((1.55, -.72, .42, .26), (4.95, -.92, .34, .26), (6.15, -1.0, .52, .30), (7.35, -1.02, .30, .22), (16.95, -.98, .62, .34), (18.1, -.92, .34, .26), (19.3, -.80, .28, .22), (22.3, -.02, .46, .30), (23.9, .42, .36, .26)): hatch(*h)
+        for s, y in ((2.16, -.50), (2.16, -.67)):                                                                          # static ports: bare metal in a red ring
+            p.poly(ring(s, y, .075), (196, 30, 34)); p.poly(ring(s, y, .058), (206, 209, 213), 110)
+            for q in ((0, 0), (.022, 0), (-.022, 0), (0, .022), (0, -.022)): p.poly(ring(s + q[0], y + q[1], .006, 8), (30, 30, 34), 30)
+        def arrow(s, y, l, col): p.poly([P(s, y + .018), P(s + l * .6, y + .018), P(s + l * .6, y + .045), P(s + l, y), P(s + l * .6, y - .045), P(s + l * .6, y - .018), P(s, y - .018)], col)
+        for s in ((4.50, 20.36) if side < 0 else (4.16, 20.42)): arrow(s, .20, .15 if s > 9 else .13, (206, 34, 36) if s < 9 else (240, 241, 242))   # which way the handle turns
+        for s, h in ((3.74, 1.55), (20.86, 1.72)) if side < 0 else ((3.78, 1.05), (20.86, 1.27)):                          # hinges and sill plate
+            for dy in (-.3, .3): w = (1.27 if s < 9 and side < 0 else .56 if s < 9 else .75 if side < 0 else .66) / 2; p.poly([P(s + w + .015, dy * h + .05), P(s + w + .05, dy * h + .05), P(s + w + .05, dy * h - .05), P(s + w + .015, dy * h - .05)], (176, 180, 186), 150)
+            p.poly([P(s - .28, -h / 2 - .02), P(s + .28, -h / 2 - .02), P(s + .28, -h / 2 - .055), P(s - .28, -h / 2 - .055)], (186, 190, 196), 150)
+        for s in (5.6, 8.1, 13.6, 17.9): p.poly(ring(s, -1.27, .028, 12), (40, 42, 48), 40)                                 # drains
         # flight deck surround
-        for q in GLASS: p.poly([(s / LEN * p.W, (1 - d / 180) * HB) for s, d in grow(q, .055)], (44, 46, 52), 90)
+        for q in GLASS: p.poly([(s / LEN * p.W, (1 - d / 180) * HB) for s, d in grow(q, .034)], (40, 42, 48), 90)
         # titles
         def text(t, s0, y0, size, col, font=TITLE):
             f = ImageFont.truetype(font, 400); x0, y0_, x1, y1 = f.getbbox(t); im = Image.new('L', (x1 + 20, 560), 0); ImageDraw.Draw(im).text((0, 60), t, 255, font=f)
@@ -173,7 +219,7 @@ TITLE = os.path.join(HERE, 'data', 'AnekLatin-ExpandedBold.ttf')
 STATIONS = [4.1 * (i / 46) ** 1.9 for i in range(47)] + [4.1 + 14.1 * i / 26 for i in range(1, 27)] + [18.2 + (LEN - 18.2) * i / 40 for i in range(1, 41)]
 WIN = lambda i: 4.92 + i * .765
 NWIN = 20
-GLASS = [[(1.60, 2.2), (2.30, 2.2), (2.36, 31), (1.62, 43)], [(1.70, 47), (2.38, 34.5), (2.80, 47), (2.70, 64), (1.96, 67)]]
+GLASS = [[(1.60, 2.2), (2.30, 2.2), (2.36, 31), (1.62, 43)], [(1.70, 47), (2.33, 35.4), (2.33, 65.6), (1.96, 67)], [(2.42, 36.0), (2.82, 48.5), (2.72, 64), (2.42, 65.2)]]
 def grow(q, m):
     c = np.mean(q, 0); out = []
     for s, d in q: v = np.array([(s - c[0]), (d - c[1]) * .022]); n = np.linalg.norm(v); v = v / n * (n + m * 1.25); out.append((c[0] + v[0], max(0, c[1] + v[1] / .022)))
@@ -249,21 +295,31 @@ for d in (1, -1):
     r += [(d * z, 11.0 + .45 * (z - 4.92) / 8.4, 1.6 + .12 * (z - 4.92) / 8.4, 2.57 - 1.0 * (z - 4.92) / 8.4, .17 - .04 * (z - 4.92) / 8.4) for z in (6.4, 8.0, 9.6, 11.2, 12.4)]
     r += tip(d * 13.3, 11.45, 1.72, 1.57, .13, d)
     lifting('Wing', r, (.30, .66, .72, .93), .715)
-    for z in (2.6, 7.0, 9.3): ball('Wing', (X(13.1), 1.50 + .012 * max(0, z - 4.9), d * z), (.72, .10, .065), 14, 12)
+    for z, k in ((2.55, 1.0), (5.75, 1.0), (7.75, .88), (9.75, .76)):  # flap track fairings: a keel under the wing that runs out behind the flap
+        P = []; y0 = 1.535 + .012 * max(0, z - 4.9)
+        for t in np.linspace(0, 1, 16): a = math.sin(math.pi * min(1, t * .98 + .01)) ** .55; dp, wd = k * (.05 + .29 * math.sin(math.pi * t ** .8) ** 1.1), k * .075 * a; P.append([(X(12.35 + 1.75 * k * t), y0 + .05 - (dp + .05) * math.sin(q) ** .8 * a, d * z + wd * math.cos(q)) for q in np.linspace(0, math.pi, 13)])
+        sheet('Wing', P, close=(X(13.1), y0 + .05, d * z), base=(232, 234, 237), w=.7, h=.2)
     # static wicks
     for z in (11.0, 11.8, 12.6): rod('Wing', (X(12.98), 1.69, d * z), (X(13.2), 1.69, d * z), .006, .003, 5, slot='Rubber', base=(24, 24, 24))
     lifting('Tail', [(0, 24.45, 5.0, 1.95, .12), (d * 1.2, 24.63, 5.0, 1.68, .12), (d * 2.4, 24.81, 5.01, 1.42, .115)] + tip(d * 3.42, 24.97, 5.02, 1.2, .11, d, .24), (.05, .95), .68)
 ball('Wing', (X(12.35), 1.22, 0), (3.05, .60, 1.16), 48, 30)
 
-def paint_fin(p):
-    paint_wing((.96,), 0, .66)(p); W, H = p.W, p.H
-    p.c.rectangle([p.px((0, H)), p.px((W, 0))], fill=BLUE)
-    p.line([(0, .66 * H), (W, .66 * H)], .02, None, stroke(BLUE, .5))
-    def ribbon(lo, hi, c0, c1, w0, w1, col):  # along the fin, c0..c1 across the chord, widest low down
-        t = np.linspace(0, 1, 40); mid = [(W * (lo + (hi - lo) * q), H * (c0 + (c1 - c0) * (1 - (1 - q) ** 1.7))) for q in t]; wd = [w0 * (1 - q) ** .8 + w1 for q in t]
-        p.poly([(x, y - a) for (x, y), a in zip(mid, wd)] + [(x, y + a) for (x, y), a in reversed(list(zip(mid, wd)))], col)
-    ribbon(-.02, .96, .66, .17, .30, .012, GOLD); ribbon(-.02, .90, .93, .33, .15, .010, WHITE)
 FIN = [(1.0, 21.3, 0, 4.75, .09), (1.75, 21.95, 0, 4.25, .1), (2.6, 22.7, 0, 3.65, .11), (3.4, 23.2, 0, 3.22, .11), (4.2, 23.69, 0, 2.82, .11), (4.95, 24.15, 0, 2.45, .11)]
+def paint_fin(p):
+    paint_wing((.96,), 0, .66)(p); W, H = p.W, p.H; p.c.rectangle([p.px((0, H)), p.px((W, 0))], fill=BLUE)
+    zz = [q[0] for q in FIN]; uu = np.r_[0, np.cumsum([np.mean([math.dist((a[0], a[1] + a[3] * x), (b[0], b[1] + b[3] * x)) for x in np.linspace(0, 1, 27)]) for a, b in zip(FIN[:-1], FIN[1:])])]; uu = uu / uu[-1]
+    up = foil(1, .1)[0]; vx = [q[0] for q in up]; vv = np.r_[0, np.cumsum([math.dist(a, b) for a, b in zip(up[:-1], up[1:])])]; vv = vv / vv[-1]
+    def at(s, z): le, c = np.interp(z, zz, [q[1] for q in FIN]), np.interp(z, zz, [q[3] for q in FIN]); return (W * (np.interp(z, zz, uu) if z <= zz[-1] else 1.02), H * (np.interp((s - le) / c, vx, vv) if 0 <= (s - le) / c <= 1 else (-.05 if s < le else 1.05)))
+    clip = lambda pts: [at(*q) for q in pts]
+    def dense(pts, col): q = pts + pts[:1]; p.poly(clip([(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t) for a, b in zip(q[:-1], q[1:]) for t in np.linspace(0, 1, 9)[:-1]]), col)
+    ridge_art(dense, lambda x, y: (22.35 + x * 4.2 + y * .62, 2.05 + y * 4.35 + x * .12))
+    # rudder, its tab and hinges, and the seams of the fin, drawn over the art as they are on the real thing
+    line = lambda pts, w, col, h=60: p.line(clip(pts), w, h, col); dark = (6, 20, 78); cut = lambda z, x: (np.interp(z, zz, [q[1] for q in FIN]) + np.interp(z, zz, [q[3] for q in FIN]) * x, z)
+    line([cut(z, .66) for z in np.linspace(1, 4.95, 30)], .030, dark, 10); line([cut(z, .675) for z in np.linspace(1, 4.95, 30)], .008, (70, 92, 170), None)
+    line([cut(z, .88) for z in np.linspace(1.35, 2.9, 12)], .016, dark, 20); line([cut(1.35, x) for x in np.linspace(.88, 1, 5)], .016, dark, 20); line([cut(2.9, x) for x in np.linspace(.88, 1, 5)], .016, dark, 20)
+    for z in (1.5, 2.45, 3.4, 4.35): p.poly(clip([cut(z - .05, .625), cut(z - .05, .70), cut(z + .05, .70), cut(z + .05, .625)]), None, 170)
+    for z in (1.7, 2.35, 3.0, 3.65, 4.3): line([cut(z, x) for x in np.linspace(.09, .65, 14)], .006, (40, 66, 158), 84)
+    line([cut(z, .30) for z in np.linspace(1.1, 4.9, 20)], .006, (40, 66, 158), 84)
 lifting('Tail', FIN, (), .66, vertical=True, base=BLUE, paint=paint_fin)
 for d in (1, -1):  # dorsal fillet
     P = []
@@ -271,6 +327,10 @@ for d in (1, -1):  # dorsal fillet
     def dorsal(p): p.poly([(0, 0), (p.W * .24, 0), (p.W * .30, p.H), (0, p.H)], WHITE); p.poly([(p.W * .24, 0), (p.W * .62, 0), (p.W * .70, p.H), (p.W * .30, p.H)], GOLD)
     sheet('Tail', P, base=BLUE, paint=dorsal, close=(X(20.5), 1.2, 0))
 ball('Tail', (X(25.35), 5.0, 0), (1.42, .18, .17), 20, 18, base=BLUE)
+for z in (3.3, 3.9, 4.5): e = np.interp(z, [q[0] for q in FIN], [q[1] + q[3] for q in FIN]); rod('Tail', (X(e - .02), z, 0), (X(e + .2), z - .02, 0), .007, .003, 5, slot='Rubber', base=(24, 24, 24))
+for d in (1, -1):
+    for z in (1.7, 2.3, 2.9): rod('Tail', (X(26.15), 5.01, d * z), (X(26.36), 5.0, d * z), .006, .003, 5, slot='Rubber', base=(24, 24, 24))
+    rod('Tail', (X(23.35), 3.45, d * .10), (X(23.42), 3.47, d * .62), .012, .008, 8, slot='Metal', base=(170, 172, 176))   # VOR aerial
 
 # ---------------------------------------------------------------- NACELLES
 NS = [8.60, 8.66, 8.85, 9.3, 9.9, 10.8, 12.0, 13.2, 14.1, 14.62]
@@ -278,12 +338,16 @@ NW = pchip(NS, [.33, .39, .45, .51, .53, .53, .50, .42, .25, .06]); NT = pchip(N
 HY = 1.02
 def paint_nac(p):
     W, H = p.W, p.H
-    for a, b, c in ((.10, .17, GOLD), (.19, .22, WHITE)): p.poly([(W * (a + .05 * t * t), H * t) for t in np.linspace(0, 1, 20)] + [(W * (b + .05 * t * t), H * t) for t in np.linspace(1, 0, 20)], c)   # two bands round the cowling
+    q = max(W, H * 2.2); ridge_art(lambda pts, c: p.poly(pts, c), lambda x, y: (W * .125 + x * 1.42 + y * .18, H * .375 + y * 1.35), small=True)   # the tail emblem again, small
+    p.poly([(W * .745, 0), (W * .765, 0), (W * .765, H), (W * .745, H)], WHITE); p.poly([(W * .775, 0), (W * .80, 0), (W * .80, H), (W * .775, H)], GOLD)
+    edge = (52, 76, 164)
+    for u in (.09, .385, .62): p.line([(u * W, 0), (u * W, H)], .010, 60, edge)
+    for v in (.27, .70): p.line([(.09 * W, v * H), (.74 * W, v * H)], .010, 60, edge)
+    for u in (.43, .50, .57): p.poly([(u * W, v * H) for u, v in ((u, .30), (u + .045, .30), (u + .045, .36), (u, .36))], None, 60); p.line([(a * W, b * H) for a, b in ((u, .30), (u + .045, .30), (u + .045, .36), (u, .36), (u, .30))], .008, 60, edge)   # oil, drain and borescope doors
+    for u in (.30, .40, .52, .60):  # cowling latches
+        for v in (.27, .70): p.poly([(u * W - .045, v * H - .014), (u * W + .045, v * H - .014), (u * W + .045, v * H + .014), (u * W - .045, v * H + .014)], (196, 199, 204), 50)
     for u in (.09, .2, .34, .47, .62, .78): p.line([(u * W, 0), (u * W, H)], .008, 60); p.rivets((u * W + .025, 0), (u * W + .025, H))
-    for v in (.3, .58): p.line([(.09 * W, v * H), (.78 * W, v * H)], .008, 60)
-    for u in (.13, .25, .4, .55): 
-        for v in (.31, .57): p.poly([(u * W, v * H - .015), (u * W + .09, v * H - .015), (u * W + .09, v * H + .015), (u * W, v * H + .015)], (150, 153, 158), 50)
-    for i in range(6): p.poly([(.365 * W + i * .05, .40 * H), (.365 * W + i * .05 + .025, .40 * H), (.365 * W + i * .05 + .025, .52 * H), (.365 * W + i * .05, .52 * H)], (38, 40, 44), 20)  # cooling louvres
+    for i in range(6): p.poly([(.43 * W + i * .05, .40 * H), (.43 * W + i * .05 + .025, .40 * H), (.43 * W + i * .05 + .025, .52 * H), (.43 * W + i * .05, .52 * H)], (38, 40, 44), 20)  # cooling louvres
 for zc in (-4.05, 4.05):
     qs = [8.60 + 6.02 * (i / 46) ** 1.35 for i in range(47)]; L = []
     for side in (1, -1):

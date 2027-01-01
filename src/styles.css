@@ -35,6 +35,27 @@ header{text-shadow:0 0 16px rgba(18,34,84,.45);transition:color .35s}
 header #menu{text-shadow:none}
 .light header{color:#111827;text-shadow:none}
 .on-white{background:#fff}
+.bar{padding-left:var(--pad);padding-right:var(--pad)}
+.pill{display:inline-flex;align-items:center;padding:.55em 1.25em .5em;border:1px solid currentColor;border-radius:99px;font-weight:500;transition:background .25s,color .25s}
+.pill:hover{background:#fff;color:#1c2438}.light .pill:hover{background:#111827;color:#fff}
+.book a{font-weight:500}.book a:not(.pill):hover{opacity:.7}
+header::after{content:"";position:absolute;inset:auto 0 0;height:1px;background:currentColor;opacity:0;transition:opacity .35s}.hero header::after{opacity:.24}
+.no3d header{position:absolute}
+
+/* opening screen */
+#hero .dusk{position:absolute;inset:0;background:linear-gradient(90deg,rgba(34,20,26,.62),rgba(34,20,26,.34) 26%,transparent 52%),linear-gradient(rgba(28,24,44,.34),transparent 20%)}
+#hero .mist{position:absolute;inset:auto 0 0;height:46%;opacity:0;background:linear-gradient(transparent,rgba(240,226,221,.55) 55%,#f3e7e4)}
+#hero .ship{position:absolute;right:1.4vw;top:50%;width:61.5vw;height:auto;max-width:none;filter:sepia(.10) saturate(.96) brightness(.97) drop-shadow(0 30px 40px rgba(60,34,30,.16));animation:cruise 11s ease-in-out infinite alternate;will-change:transform}
+@keyframes cruise{from{transform:translate(0,-50%) translateY(7px) rotate(.25deg)}to{transform:translate(-.5vw,-50%) translateY(-8px) rotate(-.35deg)}}
+#hero .words{position:absolute;left:var(--pad);right:var(--pad);top:50%;translate:0 -42%;max-width:34rem;text-shadow:0 1px 26px rgba(38,26,24,.42)}
+#hero .since{font-weight:500;font-size:1.02rem;margin-bottom:.9rem}
+#hero h1{font:400 clamp(3.4rem,6.3vw,6.6rem)/1.02 "Playfair Display",Georgia,serif;letter-spacing:-.018em;color:#fff6ea}
+#hero .lead{margin-top:1.5rem;max-width:26ch;font-size:clamp(1.1rem,1.35vw,1.32rem);line-height:1.45;text-wrap:balance}
+#hero .acts{margin-top:1.9rem;display:flex;align-items:center;gap:1.6rem;font-size:1.06rem;font-weight:500}
+#hero .acts .pill{background:rgba(44,30,28,.28);backdrop-filter:blur(6px)}#hero .acts .pill:hover{background:#fff}
+#hero .acts a:not(.pill){display:inline-flex;align-items:center;gap:.4em;padding:.5em 0}#hero .acts a:not(.pill):hover{opacity:.75}
+@media (max-aspect-ratio:4/5){#hero .dusk{background:linear-gradient(rgba(24,26,48,.55),rgba(24,26,48,.22) 40%,transparent 56%)}#hero .ship{right:1vw;top:64%;width:98vw}#hero .words{top:clamp(92px,13vh,132px);translate:none;max-width:none}#hero h1{font-size:clamp(3rem,14.5vw,6.4rem)}#hero .since{margin-bottom:.5rem}#hero .lead{margin-top:1rem;max-width:30ch}#hero .acts{margin-top:1.2rem}}
+@media (min-aspect-ratio:4/5) and (max-height:620px){#hero .since{display:none}#hero h1{font-size:clamp(2.6rem,13vh,5rem)}#hero .lead{margin-top:.8rem}#hero .acts{margin-top:1rem}}
 
 /* the journey: empty stretches of page that move the camera */
 #sky-run{height:210vh}#arrive{height:270vh;scroll-margin-top:-140vh}#cabin{height:380vh;scroll-margin-top:-160vh}#everest{height:470vh;scroll-margin-top:-45vh}#aircraft{height:270vh;scroll-margin-top:-40vh;cursor:grab;touch-action:pan-y;user-select:none}#seat{height:330vh;scroll-margin-top:-60vh;cursor:grab;touch-action:pan-y;user-select:none}#aircraft.drag,#seat.drag{cursor:grabbing}#takeoff{height:360vh;scroll-margin-top:-190vh}
@@ -174,4 +195,4 @@ footer p{max-width:78ch}footer p:nth-child(3){grid-column:-2}
   .co-top,footer{grid-template-columns:1fr}
   .years li{grid-template-columns:4em 1fr}
 }
-@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,::before,::after{transition:none!important}}
+@media (prefers-reduced-motion:reduce){#hero .ship{animation:none;transform:translateY(-50%)}html{scroll-behavior:auto}*,::before,::after{transition:none!important}}

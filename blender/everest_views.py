@@ -25,11 +25,12 @@ mesh('Around', Q, m['Cw'], mat, (a > lo0 - 250 / np.maximum(r_, 400)) & (a < lo1
 
 # light: the site's morning, in the same units (sun colour x diffuse colour = radiance)
 lin = lambda h: np.array([((c / 255 + .055) / 1.055) ** 2.4 if c > 10 else c / 255 / 12.92 for c in bytes.fromhex(h)]); K = .27
-az, el = 1.3, .36; sun = bpy.data.lights.new('Sun', 'SUN'); c = lin('ffeeda') * 3.8 * K; sun.color = c / c.max(); sun.energy = c.max() * math.pi; sun.angle = math.radians(.6); so = bpy.data.objects.new('Sun', sun); S.collection.objects.link(so)
+GOLD = '--golden' in A   # low evening sun for the opening picture (hero_range.py)
+az, el = (1.42, .20) if GOLD else (1.3, .36); sun = bpy.data.lights.new('Sun', 'SUN'); c = (lin('ffb872') * 6.2 if GOLD else lin('ffeeda') * 3.8) * K; sun.color = c / c.max(); sun.energy = c.max() * math.pi; sun.angle = math.radians(.6); so = bpy.data.objects.new('Sun', sun); S.collection.objects.link(so)
 from mathutils import Vector
 so.rotation_euler = Vector((math.sin(az) * math.cos(el), -math.cos(az) * math.cos(el), math.sin(el))).to_track_quat('Z', 'Y').to_euler()
 w = bpy.data.worlds.new('Sky'); S.world = w; w.use_nodes = True; n, l = w.node_tree.nodes, w.node_tree.links; bg = n['Background']; geo = n.new('ShaderNodeNewGeometry'); sep = n.new('ShaderNodeSeparateXYZ'); ramp = n.new('ShaderNodeValToRGB'); l.new(geo.outputs['Incoming'], sep.inputs[0]); neg = n.new('ShaderNodeMath'); neg.operation = 'MULTIPLY'; neg.inputs[1].default_value = -1; l.new(sep.outputs['Z'], neg.inputs[0]); l.new(neg.outputs[0], ramp.inputs[0]); l.new(ramp.outputs[0], bg.inputs[0])
-hor, zen = lin('cfe0f2') * 1.35 * K, lin('1c5fb8') * 1.15 * K; ramp.color_ramp.elements[0].color = (*(hor * .8), 1); ramp.color_ramp.elements[1].color = (*(zen * 1.1), 1); e = ramp.color_ramp.elements.new(.32); e.color = (*(hor * .35 + zen * .75), 1)
+hor, zen = (lin('ffd9ac') * 1.15 * K, lin('6f8cc0') * 1.0 * K) if GOLD else (lin('cfe0f2') * 1.35 * K, lin('1c5fb8') * 1.15 * K); ramp.color_ramp.elements[0].color = (*(hor * .8), 1); ramp.color_ramp.elements[1].color = (*(zen * 1.1), 1); e = ramp.color_ramp.elements.new(.32); e.color = (*(hor * .35 + zen * .75), 1)
 
 cam = bpy.data.cameras.new('Eye'); co = bpy.data.objects.new('Eye', cam); S.collection.objects.link(co); S.camera = co; co.rotation_euler = (math.pi / 2, 0, 0); cam.type = 'PANO'; cam.clip_start = .01; cam.clip_end = 1000
 W = round(math.degrees(lo1 - lo0) * PPD); tgt = cam.cycles if hasattr(cam, 'cycles') and hasattr(cam.cycles, 'panorama_type') else cam
