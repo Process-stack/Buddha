@@ -4,7 +4,7 @@ import { nice } from './data/flights';
 import { resolve, url } from './lib/assets';
 import type { Route } from './data/flights';
 
-export const LINKS = [['Start', '#top'], ['Cabin', '#cabin'], ['Everest', '#everest'], ['Aircraft', '#aircraft'], ['Flight times', '#routes'], ['Contact', '#company']] as const;
+export const LINKS = [['Start', '#top'], ['Cabin', '#cabin'], ['Everest', '#everest'], ['Aircraft', '#aircraft'], ['Your seat', '#seat'], ['Flight times', '#routes'], ['Contact', '#company']] as const;
 
 /** Site navigation. Dark on the pale opening and the white pages, white over the 3D journey (see .light in styles.css). */
 export function Nav() {

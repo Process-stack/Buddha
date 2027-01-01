@@ -1,7 +1,8 @@
-import { Component, Suspense, lazy, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Component, Suspense, lazy, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AIRPORTS, WORDS, directFrom, nice } from './data/flights';
 import { Hero, Nav } from './Hero';
 import { resolve, url } from './lib/assets';
+import { ROWS, bestMoment, clockOf, gaze, getSeat, groundVersion, setSeat, sights, stretch, watchGround, watchSeat, type Seat as SeatT } from './lib/seat';
 import { craft, getRoute, goTo, setRoute, subscribe, type Part } from './lib/store';
 
 const BuddhaScene = lazy(() => import('./scene/BuddhaScene'));
@@ -76,6 +77,53 @@ function Aircraft() {
   );
 }
 
+const list = (n: string[]) => (n.length < 2 ? n.join('') : `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`);
+/** Seventeen rows drawn with the mountains at the top, so the nose points the way you are flying. */
+function SeatMap({ side, seat }: { side: 'left' | 'right'; seat: SeatT }) {
+  const box = useRef<HTMLDivElement>(null), other = side === 'left' ? 'right' : 'left', rows = Array.from({ length: ROWS }, (_, i) => (side === 'left' ? ROWS - i : i + 1));
+  useEffect(() => { const b = box.current, s = b?.querySelector<HTMLElement>('input:checked'); if (b && s) b.scrollLeft = s.offsetLeft - b.clientWidth / 2; }, [side, seat.row]);
+  return (
+    <div className="plan" ref={box}>
+      <p className="peakside" aria-hidden="true"><span>Mountains</span><svg viewBox="0 0 120 12" preserveAspectRatio="none"><path d="M0 12 9 6l6 3L27 1l8 6 7-3 9 6 11-9 7 5 6-2 9 7L95 2l8 6 7-3 10 7z" /></svg></p>
+      <div className={`hull ${side}`} role="radiogroup" aria-label="Seats">
+        {([[side, false], [side, true], [other, true], [other, false]] as const).map(([z, aisle]) => (
+          <div key={z + aisle} className={`line${z === side ? ' good' : ''}${aisle ? ' aisle' : ''}`}>
+            {rows.map((n) => <input key={n} type="radio" name="seat" checked={seat.row === n && seat.side === z && seat.aisle === aisle} onChange={() => setSeat({ row: n, side: z, aisle })} aria-label={`Row ${n}, ${z} ${aisle ? 'aisle' : 'window'}`} title={`Row ${n}, ${z} ${aisle ? 'aisle' : 'window'}`} />)}
+          </div>))}
+      </div>
+    </div>
+  );
+}
+function Seat() {
+  const r = useRoute(), seat = useSyncExternalStore(watchSeat, getSeat), v = useSyncExternalStore(watchGround, groundVersion), key = `${r.from}-${r.to}`;
+  useEffect(() => { // a new route starts at its own best moment, on the mountain side
+    setSeat({ side: r.side, at: null });
+  }, [key, r.side]);
+  const [lo, hi] = stretch(r), at = seat.at ?? bestMoment(r), see = useMemo(() => sights(r, seat, at), [r, seat, at, v]), min = clockOf(r, at), wrong = seat.side !== r.side;
+  useEffect(() => { // drag to turn your head
+    const el = document.querySelector<HTMLElement>('#seat')!; let x0 = 0, y0 = 0, a = 0, b = 0, on = false; const cap = (x: number, m: number) => Math.max(-m, Math.min(m, x));
+    const down = (e: PointerEvent) => { on = true; x0 = e.clientX; y0 = e.clientY; a = gaze.yaw; b = gaze.pitch; el.setPointerCapture(e.pointerId); el.classList.add('drag'); }, move = (e: PointerEvent) => { if (!on) return; const z = getSeat().side === 'left' ? -1 : 1, k = 0.9 / innerWidth; gaze.yaw = cap(a + (e.clientX - x0) * k * z, 0.5); if (e.pointerType === 'mouse') gaze.pitch = cap(b + (e.clientY - y0) * k, 0.16); }, end = () => { on = false; el.classList.remove('drag'); };
+    el.addEventListener('pointerdown', down); el.addEventListener('pointermove', move); el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+    return () => { el.removeEventListener('pointerdown', down); el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', end); el.removeEventListener('pointercancel', end); };
+  }, []);
+  const names = see.slice(0, 3).map((q) => q.peak.name), near = see.slice(0, 3).sort((a, b) => a.km - b.km)[0], place = `Row ${seat.row}, ${seat.side} ${seat.aisle ? 'aisle' : 'window'}.`, when = `About ${min} minute${min === 1 ? '' : 's'} after take-off`;
+  return (
+    <section className="stop seat" data-in="seat" data-show="0.10 0.18 0.84 0.90" aria-labelledby="se-h">
+      <div className="say">
+        <h2 id="se-h">Pick your seat.</h2>
+        <p aria-live="polite"><b>{place}</b> {names.length ? `${when} you see ${list(names)}${seat.aisle ? ' past your neighbour' : ''}. ${names.length > 1 ? `${near.peak.name} is` : 'It is'} ${Math.round(near.km)} km away.`
+          : wrong ? 'This side looks south over the hills. The mountains are across the aisle.' : seat.aisle ? 'From the aisle, the wall and wing hide the big peaks just now. The window seat shows more.' : seat.row > 3 && seat.row < 13 ? 'The wing or engine covers the big peaks just now. Try row 13 or further back.' : 'Nearer ridges hide the big peaks just now. Move the time along.'}</p>
+        {wrong && <button type="button" className="switch" onClick={() => setSeat({ side: r.side, aisle: false })}>Move to the {r.side} window</button>}
+      </div>
+      <div className="pick">
+        <Finder />
+        <SeatMap side={r.side} seat={seat} />
+        <label className="when"><span>Time in the air</span><input type="range" min={0} max={100} value={Math.round((at - lo) / (hi - lo) * 100)} aria-valuetext={`${min} minutes after take-off`} onChange={(e) => setSeat({ at: lo + (hi - lo) * +e.target.value / 100 })} /><output>{min} min</output></label>
+      </div>
+    </section>
+  );
+}
+
 export default function App() {
   const r = useRoute(), n = r.f.rows.length;
   useEffect(() => { if (location.hash) document.querySelector(location.hash)?.scrollIntoView(); }, []);
@@ -98,8 +146,9 @@ export default function App() {
           <p className="wordmark" aria-hidden="true" data-in="arrive" data-show="0.34 0.46 0.66 0.78">Buddha Air</p>
           <section className="stop" data-in="cabin" data-show="0.26 0.36 0.70 0.79" aria-labelledby="ca-h">
             <h2 id="ca-h">Sit on the {r.side}.</h2>
-            <p>{`${r.a.name} to ${r.b.name} flies ${r.compass}, which keeps the Himalaya on your ${r.side} the whole way.`}</p>
+            <p>{`${r.a.name} to ${r.b.name} flies ${r.compass}, which keeps the Himalaya on your ${r.side} ${Math.abs(((r.bearing + 90) % 180) - 90) < 45 ? 'most of the way' : 'the whole way'}.`}</p>
             <Finder />
+            <a className="go" href="#seat">See the view from your seat</a>
           </section>
           <section className="stop" data-in="everest" data-show="0.05 0.10 0.18 0.23" aria-labelledby="ev-h">
             <h2 id="ev-h">Everest</h2>
@@ -109,13 +158,14 @@ export default function App() {
           <p id="passing" aria-hidden="true" />
           <p className="sr">On the way you pass Gauri Shankar, Cho Oyu, Nuptse, Everest at 8,848.86 metres, Lhotse, Ama Dablam and Makalu.</p>
           <Aircraft />
+          <Seat />
           <section className="stop" data-in="takeoff" data-show="0.56 0.70 0.93 1" aria-labelledby="to-h">
             <h2 id="to-h">Take off</h2>
             <p>{`${r.a.name} to ${r.b.name} takes ${nice(r.f.minutes)}. ${n ? r.f.days ? `It flies ${r.f.days}.` : `${WORDS[n]} leave${n === 1 ? 's' : ''} every day.` : ''}`}</p>
             <a className="go" href="#routes">See flight times</a>
           </section>
         </div>
-        <div id="sky-run" /><div id="arrive" /><div id="cabin" /><div id="everest" /><div id="aircraft" /><div id="takeoff" />
+        <div id="sky-run" /><div id="arrive" /><div id="cabin" /><div id="everest" /><div id="aircraft" /><div id="seat" /><div id="takeoff" />
         <section id="routes" aria-labelledby="routes-h">
           <div className="sticky">
             <div id="pins" aria-label="Airports. Choose one to fly there.">{ORDER.map((c) => <button key={c} type="button" data-c={c} className={`pin${c === r.from || c === r.to ? ' on' : ''}`} aria-pressed={c === r.to} onClick={() => goTo(c)}>{AIRPORTS[c].name}</button>)}</div>
@@ -144,6 +194,7 @@ export default function App() {
           <footer>
             <p>Concept design by Process Shrestha, <a href="mailto:sucprostha@gmail.com">sucprostha@gmail.com</a>. This is not the official Buddha Air website.</p>
             <p>Mountains: contains modified Copernicus DEM data, © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018, provided under COPERNICUS by the European Union and ESA; all rights reserved. SRTM elevation: NASA/USGS. Ground colour: NASA Blue Marble. Vertical scale is exaggerated.</p>
+            <p>Seat views are worked out from the same elevation data, with flying heights we have assumed. They leave out weather, and rows can differ between aircraft.</p>
           </footer>
         </section>
       </main>

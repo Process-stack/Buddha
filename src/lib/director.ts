@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { AIRPORTS } from '../data/flights';
 import { EVEREST_EX, LAT0, LON0, KX, KZ, everestPath, wx, wz, type World } from '../scene/world';
 import { craft, getRoute, routeSince, type Part } from './store';
+import { PITCH, TALL, bestMoment, eyeOf, gaze, getSeat, seatSince, spot, stretch, type Spot } from './seat';
 import { clamp, damp, ease, lerp, span } from './maths';
 import { quality } from './quality';
 
@@ -16,9 +17,11 @@ const MOODS = {
   runway: { zen: C('#1d62cf', 1.2), hor: C('#ffcf96', 1.75), fog: C('#d9b796', 1.0), glow: C('#ffa04e', 1.5), sun: C('#ffb877', 4.4), amb: C('#6f93d8', 0.85), dir: SUNRISE, shade: [-9, -8], fogD: 0.013, fogH: 1.4, dusk: 1 },
   map: { zen: C('#3b7fd0', 1.6), hor: C('#d3e3f7', 2.2), fog: C('#d3e3f7', 2.2), glow: C('#fff0d0', 0.3), sun: C('#fff1dc', 7.0), amb: C('#8fb0e0', 1.35), dir: sun(-1.25, 0.62), shade: [-9, -8], fogD: 0.00022, fogH: 3, dusk: 0.1 },
   morning: { zen: C('#1c5fb8', 1.15), hor: C('#cfe0f2', 1.35), fog: C('#a9c3e4', 1.2), glow: C('#ffd9a0', 0.7), sun: C('#ffeeda', 3.8), amb: C('#6f9ae0', 0.85), dir: sun(1.3, 0.36), shade: [-9, -8], fogD: 0.0135, fogH: 2.1, dusk: 0.35 },
+  // seen from the cabin: the same sun as morning, in clearer air
+  day: { zen: C('#1a5dbb', 1.2), hor: C('#cfe2f6', 1.45), fog: C('#a8c6ea', 1.25), glow: C('#ffe2b4', 0.5), sun: C('#fff1e0', 4.3), amb: C('#6f9ae0', 0.9), dir: sun(1.3, 0.36), shade: [-9, -8], fogD: 0.0095, fogH: 1.9, dusk: 0.1 },
 };
 type Mood = keyof typeof MOODS;
-const EX = { ground: 1.15, climb: 1.3, map: 3.4, view: EVEREST_EX }; // vertical exaggeration per shot
+const EX = { ground: 1.15, climb: 1.3, map: 3.4, view: EVEREST_EX, seat: TALL }; // vertical exaggeration per shot
 
 export interface Shot {
   T: THREE.Vector3; D: number; az: number; el: number; fov: number; sx: number; sy: number; ex: number;
@@ -27,15 +30,16 @@ export interface Shot {
   /** Where the camera is and which way it faces, worked out from the orbit unless a shot sets them itself. */
   eye: THREE.Vector3; aim: THREE.Quaternion;
   clouds: number; cover: number; band: [number, number]; cabin: boolean; apron: boolean;
+  /** Looking out of a chosen seat. */ seat: boolean;
 }
-const shot = (): Shot => ({ T: new THREE.Vector3(), D: 1, az: 0, el: 0, fov: 25, sx: 0, sy: 0, ex: 1, P: new THREE.Vector3(), S: 0.001, yaw: 0, pitch: 0, roll: 0, show: true, cloud: 0, map: 0, throttle: 1, gear: 0, landing: 0, eye: new THREE.Vector3(), aim: new THREE.Quaternion(), clouds: 0, cover: 0.5, band: [2.2, 3.7], cabin: false, apron: false });
+const shot = (): Shot => ({ T: new THREE.Vector3(), D: 1, az: 0, el: 0, fov: 25, sx: 0, sy: 0, ex: 1, P: new THREE.Vector3(), S: 0.001, yaw: 0, pitch: 0, roll: 0, show: true, cloud: 0, map: 0, throttle: 1, gear: 0, landing: 0, eye: new THREE.Vector3(), aim: new THREE.Quaternion(), clouds: 0, cover: 0.5, band: [2.2, 3.7], cabin: false, apron: false, seat: false });
 
 const PARTS: Record<Part, { az: number; el: number; D: number; at: [number, number, number] }> = {
   all: { az: 0.62, el: 0.07, D: 42, at: [0, 0.6, 0] }, wing: { az: 0.35, el: 0.62, D: 30, at: [0, 1, 2] }, props: { az: 0.86, el: 0.035, D: 7.2, at: [3.6, 1.02, 3.7] },
   cabin: { az: 0.3, el: 0.02, D: 15, at: [6.2, 0.3, 0.6] }, tail: { az: -0.72, el: 0.12, D: 21, at: [-11, 2.4, 0] }, gear: { az: 0.6, el: -0.03, D: 13, at: [0.6, -1.6, 1.2] },
 };
-export interface Layout { W: number; H: number; sky: number; arrive: number; cabin: number; everest: number; aircraft: number; takeoff: number; routes: number; end: number }
-export type Chapter = 'sky' | 'arrive' | 'cabin' | 'view' | 'craft' | 'takeoff' | 'map';
+export interface Layout { W: number; H: number; sky: number; arrive: number; cabin: number; everest: number; aircraft: number; seat: number; takeoff: number; routes: number; end: number }
+export type Chapter = 'sky' | 'arrive' | 'cabin' | 'view' | 'craft' | 'seat' | 'takeoff' | 'map';
 const M4 = new THREE.Matrix4(), UP = new THREE.Vector3(0, 1, 0), va = new THREE.Vector3(), vb = new THREE.Vector3(), qa = new THREE.Quaternion();
 const facing = (from: THREE.Vector3, to: THREE.Vector3, q: THREE.Quaternion) => q.setFromRotationMatrix(M4.lookAt(from, to, UP));
 
@@ -54,7 +58,7 @@ const walk = (t: number, k: 1 | 2, out: THREE.Vector3) => { // Catmull-Rom with 
 
 export class Director {
   y = scrollY; flip = getRoute().side === 'left' ? 1 : 0; t = 0; L!: Layout; chapter: Chapter = 'sky'; p = 0; out = shot(); dusk = 1; mapOn = 0; groundY = 0; age = 9; /** The golden-hour picture between clouds and airport: how visible, and how far it has pushed in. */ plate = [0, 0]; /** A flash of dark glass or sun that hides a change of place: [r, g, b, amount]. */ veil = [0, 0, 0, 0]; way = 1;
-  private s = { sky: shot(), arrive: shot(), cabin: shot(), view: shot(), craft: shot(), run: shot(), map: shot(), a: shot() };
+  private s = { sky: shot(), arrive: shot(), cabin: shot(), view: shot(), craft: shot(), seat: shot(), run: shot(), map: shot(), a: shot() };
   private goal = { x: -98, z: -25, D: 1230 }; private c = { ...PARTS.all, at: [...PARTS.all.at] }; private turn = 0; private gearDown = 0;
   private path: THREE.CatmullRomCurve3; private home: THREE.Vector3; curve?: THREE.QuadraticBezierCurve3; curveKey = '';
   constructor(private w: World) {
@@ -66,7 +70,7 @@ export class Director {
 
   /** Fills in the camera for a shot described as an orbit round T. */
   private orbit(o: Shot): Shot { const c = Math.cos(o.el); va.set(Math.sin(o.az) * c, Math.sin(o.el), Math.cos(o.az) * c); o.eye.copy(o.T).addScaledVector(va, o.D); facing(o.eye, o.T, o.aim); return o; }
-  private base(o: Shot): Shot { o.cloud = 0; o.map = 0; o.S = 0.001; o.show = true; o.cabin = false; o.apron = false; o.pitch = o.roll = 0; o.clouds = 0; o.throttle = 1; o.gear = 0; o.landing = 0; o.sx = o.sy = 0; return o; }
+  private base(o: Shot): Shot { o.cloud = 0; o.map = 0; o.S = 0.001; o.show = true; o.cabin = false; o.apron = false; o.seat = false; o.pitch = o.roll = 0; o.clouds = 0; o.throttle = 1; o.gear = 0; o.landing = 0; o.sx = o.sy = 0; return o; }
 
   // ---- shots
   /** Golden hour above the clouds: from the sun round to the Annapurna range, with the aircraft coming by. Then the airport, handing over to arrive() at u = 1.
@@ -127,6 +131,23 @@ export class Director {
     va.set(o.eye.x + 1, o.eye.y + lerp(0.030, 0.055, run), o.eye.z); facing(o.eye, va, o.aim); facing(o.eye, o.P, qa); const chase = ease(span(t, 0.30, 0.62)) ; o.aim.slerp(qa, chase); o.sy = lerp(0, n ? 0.08 : 0.05, chase);
     vb.copy(o.eye).sub(o.P); o.T.copy(o.P); o.D = vb.length(); o.el = Math.asin(vb.y / o.D); o.az = Math.atan2(vb.x, vb.z); o.cloud = 0; return o;
   }
+  /** Where the aircraft is while you look out, and the seat's window in the aircraft's own metres. */
+  seatSpot!: Spot; seatAt = 0; seatKey = ''; readonly pane = { x: 0, z: 1, shift: 0, mirror: 1 }; private head = new THREE.Vector3(0, 0, 9); private look = new THREE.Vector2(); private blink = -9; private seen = 0;
+  /** In the chosen seat, leaning to the glass or sitting by the aisle, over the real place on the route. */
+  private seatShot(dt: number): Shot {
+    const o = this.base(this.s.seat), r = getRoute(), q = getSeat(), key = `${r.from}-${r.to} ${q.side} ${q.at}`, n = this.narrow, w = this.w, [lo, hi] = stretch(r), from = q.at ?? bestMoment(r);
+    if (this.chapter !== 'seat') this.seen = this.t; const aloft = quality.still ? 0 : Math.min(this.t - this.seen, (performance.now() - seatSince()) / 1000), drift = 9 * (1 - Math.exp(-aloft * 0.125 / 9)); // real speed, 125 metres a second, easing to a hover
+    this.seatAt = clamp(from + drift / r.km, lo, hi); const p = this.seatSpot = spot(r, this.seatAt), z = q.side === 'left' ? -1 : 1, out = (p.heading + z * 90) * Math.PI / 180;
+    o.ex = EX.seat; o.P.set(wx(p.lon), p.h * o.ex, wz(p.lat)); o.yaw = Math.PI / 2 - p.heading * Math.PI / 180; const fresh = key !== this.seatKey; w.spread(o.P.x, o.P.z, out, fresh); this.seatKey = key;
+    // the modelled cabin has 13 windows; slide it along so the chosen row lines up with the right place beside the wing
+    const model = [2, 2, 2, 4, 4, 6, 6, 8, 8][q.row - 1] ?? 10; this.pane.x = 7.28 - PITCH * q.row; this.pane.z = z; this.pane.shift = PITCH * (model - q.row); this.pane.mirror = r.side === 'right' ? -1 : 1;
+    vb.set(...eyeOf(q)); if (Math.hypot(this.head.x - vb.x, (this.head.z - vb.z) * 1.5) > 1.1) this.blink = this.t; if (this.blink === this.t || quality.still) this.head.copy(vb); // a long way to another seat: blink rather than fly through the cabin
+    else this.head.lerp(vb, 1 - Math.exp(-dt * 3.4));
+    va.copy(this.head); if (!quality.still) { va.y += Math.sin(this.t * 1.3) * 0.0016 + Math.sin(this.t * 0.53) * 0.002; va.x += Math.sin(this.t * 0.7) * 0.0016; }
+    this.look.x = damp(this.look.x, gaze.yaw, quality.still ? 1e3 : 7, dt); this.look.y = damp(this.look.y, gaze.pitch, quality.still ? 1e3 : 7, dt);
+    va.multiplyScalar(0.001).applyAxisAngle(UP, o.yaw); o.eye.copy(o.P).add(va); const a = out - z * this.look.x, e = (q.aisle ? 0.012 : 0.004) + this.look.y; vb.set(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)).add(o.eye); facing(o.eye, vb, o.aim);
+    o.fov = n ? 46 : 32; o.sy = n ? 0.20 : 0.10; o.T.copy(o.P); o.D = 0.01; o.cabin = o.seat = true; o.clouds = 0.9; o.cover = 0.42; o.band = [1.7, 2.7]; o.throttle = 1; return o;
+  }
   private blend(a: Shot, b: Shot, t: number, o: Shot): Shot {
     const lg = (x: number, y: number) => Math.exp(lerp(Math.log(x), Math.log(y), t)); o.D = lg(a.D, b.D); o.S = lg(a.S, b.S); const big = Math.abs(b.D - a.D) > 10, w = big ? clamp((o.D - a.D) / (b.D - a.D)) : t, k = big ? Math.pow(w, 0.7) : t;
     o.T.lerpVectors(a.T, b.T, k); o.P.lerpVectors(a.P, b.P, k); if (big) o.P.lerp(o.T, clamp((1 - t) * 0.999 * (1 - t * t)));
@@ -146,7 +167,7 @@ export class Director {
   }
 
   /** One scroll position in every scene. */
-  rehearsal() { const { L } = this, at = (a: number, b: number, t: number) => a + (b - a) * t; return [at(L.sky, L.arrive, 0.2), at(L.sky, L.arrive, 0.6), at(L.sky, L.arrive, 0.8), at(L.arrive, L.cabin, 0.4), at(L.cabin, L.everest, 0.4), at(L.everest, L.aircraft, 0.5), at(L.aircraft, L.takeoff, 0.3), at(L.takeoff, L.routes, 0.3), at(L.takeoff, L.routes, 0.6), L.routes + 2]; }
+  rehearsal() { const { L } = this, at = (a: number, b: number, t: number) => a + (b - a) * t; return [at(L.sky, L.arrive, 0.2), at(L.sky, L.arrive, 0.6), at(L.sky, L.arrive, 0.8), at(L.arrive, L.cabin, 0.4), at(L.cabin, L.everest, 0.4), at(L.everest, L.aircraft, 0.5), at(L.aircraft, L.seat, 0.3), at(L.takeoff, L.routes, 0.3), at(L.takeoff, L.routes, 0.6), L.routes + 2]; }
   /** Works out this frame's shot. Returns null when the page below covers the scene. */
   step(dt: number, pose?: number): Shot | null {
     const { L } = this; this.t += dt; this.age = (performance.now() - routeSince()) / 1000 + (routeSince() ? 0 : 9);
@@ -156,10 +177,12 @@ export class Director {
     if (y < L.arrive) { this.chapter = 'sky'; this.w.use('annapurna'); const u = span(y, L.sky, L.arrive); o = this.sky(u); this.mood('golden', 'golden', 0); this.plate[0] = ease(span(u, 0.655, CLOUD - 0.015)) * (1 - ease(span(u, CLOUD + 0.015, 0.97))); this.plate[1] = span(u, CLOUD - 0.03, 1); }
     else if (y < L.cabin) { this.chapter = 'arrive'; this.w.use('annapurna'); const q = span(y, L.arrive, L.cabin); o = this.arrive(q); this.mood('golden', 'golden', 0); at(9, 11, 16, span(q, 0.92, 0.985)); }
     else if (y < L.everest) { this.chapter = 'cabin'; this.w.use('everest'); const q = span(y, L.cabin, L.everest); o = this.cabin(q); this.mood('morning', 'morning', 0); at(9, 11, 16, 1 - span(q, 0.0, 0.07)); }
-    else if (y < L.takeoff - L.H * 0.5) {
+    else if (y < L.seat - L.H * 0.5) {
       this.w.use('everest'); this.p = span(y, L.everest, L.aircraft - L.H); const c = ease(span(y, L.aircraft - L.H, L.aircraft - L.H * 0.1)), a = this.view(this.p); this.chapter = c > 0.4 ? 'craft' : 'view';
-      if (c <= 0) o = a; else { const b = this.craftShot(dt, span(y, L.aircraft - L.H * 0.1, L.takeoff - L.H)); o = b; if (c < 1) { o = this.s.a; const k = o.T; Object.assign(o, { ...b, T: k, eye: o.eye, aim: o.aim, P: o.P }); o.T.copy(b.T); o.P.copy(b.P); o.P.x -= (1 - c) * 0.06; o.eye.lerpVectors(a.eye, b.eye, c); o.aim.slerpQuaternions(a.aim, b.aim, c); o.fov = lerp(a.fov, b.fov, c); o.sx = b.sx * c; o.sy = b.sy * c; } }
-      this.mood('morning', 'morning', 0); at(255, 226, 184, ease(span(y, L.takeoff - L.H * 1.0, L.takeoff - L.H * 0.55)));
+      if (c <= 0) o = a; else { const b = this.craftShot(dt, span(y, L.aircraft - L.H * 0.1, L.seat - L.H)); o = b; if (c < 1) { o = this.s.a; const k = o.T; Object.assign(o, { ...b, T: k, eye: o.eye, aim: o.aim, P: o.P }); o.T.copy(b.T); o.P.copy(b.P); o.P.x -= (1 - c) * 0.06; o.eye.lerpVectors(a.eye, b.eye, c); o.aim.slerpQuaternions(a.aim, b.aim, c); o.fov = lerp(a.fov, b.fov, c); o.sx = b.sx * c; o.sy = b.sy * c; } }
+      this.mood('morning', 'morning', 0); at(9, 11, 16, ease(span(y, L.seat - L.H * 0.9, L.seat - L.H * 0.56)));
+    } else if (y < L.takeoff - L.H * 0.5) {
+      this.w.use('range'); o = this.seatShot(dt); this.chapter = 'seat'; this.mood('day', 'day', 0); if (!quality.still) at(9, 11, 16, 1 - ease(span(this.t - this.blink, 0.05, 0.6))); at(9, 11, 16, this.w.settled ? 1 - ease(span(y, L.seat - L.H * 0.44, L.seat - L.H * 0.1)) : 1); at(255, 226, 184, ease(span(y, L.takeoff - L.H * 1.0, L.takeoff - L.H * 0.55)));
     } else {
       this.w.use('annapurna'); const m = span(y, L.routes - L.H * 1.0, L.routes), t = span(y, L.takeoff - L.H * 0.5, L.routes - L.H * 1.0), a = this.takeoff(t), e = ease(m); o = m <= 0 ? a : m >= 1 ? this.map(dt) : this.blend(a, this.map(dt), e, this.s.a);
       this.mood('runway', 'map', span(e, 0.1, 0.6)); this.chapter = m > 0.5 ? 'map' : 'takeoff'; at(255, 226, 184, 1 - ease(span(t, 0, 0.12)));

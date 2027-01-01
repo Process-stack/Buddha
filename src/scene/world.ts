@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { BORDER } from '../data/border';
 import { resolve, url } from '../lib/assets';
 import { clamp } from '../lib/maths';
+import { CURVE } from '../lib/seat';
 import { VIEWS, Views } from './views';
 
 export const LON0 = 85.36, LAT0 = 27.7, KX = 98.29, KZ = 110.85;
@@ -26,19 +27,20 @@ async function unpack(name: string, t: Grid) {
   return out;
 }
 
+const breathe = () => new Promise<void>((ok) => setTimeout(ok, 0));
 // height, slope east, slope south, openness -> half-float texture with mipmaps
-function heightTexture(h: Float32Array, t: Grid) {
+async function heightTexture(h: Float32Array, t: Grid, soft = false) { // soft: pause now and then so the page stays smooth
   const { w, h: H, bbox } = t, n = w * H;
   const dx = (bbox[2] - bbox[0]) * KX / w, dz = (bbox[3] - bbox[1]) * KZ / H;
   const blur = new Float32Array(n), tmp = new Float32Array(n), R = Math.max(2, Math.round(2.2 / dx));
-  for (let j = 0; j < H; j++) { let s = 0; const o = j * w; for (let x = -R; x < w; x++) { s += h[o + Math.min(w - 1, x + R)]; if (x - R - 1 >= -R) s -= h[o + Math.max(0, x - R - 1)]; if (x >= 0) tmp[o + x] = s / Math.min(2 * R + 1, x + R + 1); } }
-  for (let x = 0; x < w; x++) { let s = 0; for (let j = -R; j < H; j++) { s += tmp[Math.min(H - 1, j + R) * w + x]; if (j - R - 1 >= -R) s -= tmp[Math.max(0, j - R - 1) * w + x]; if (j >= 0) blur[j * w + x] = s / Math.min(2 * R + 1, j + R + 1); } }
+  for (let j = 0; j < H; j++) { if (soft && j % 120 === 0) await breathe(); let s = 0; const o = j * w; for (let x = -R; x < w; x++) { s += h[o + Math.min(w - 1, x + R)]; if (x - R - 1 >= -R) s -= h[o + Math.max(0, x - R - 1)]; if (x >= 0) tmp[o + x] = s / Math.min(2 * R + 1, x + R + 1); } }
+  for (let x = 0; x < w; x++) { if (soft && x % 240 === 0) await breathe(); let s = 0; for (let j = -R; j < H; j++) { s += tmp[Math.min(H - 1, j + R) * w + x]; if (j - R - 1 >= -R) s -= tmp[Math.max(0, j - R - 1) * w + x]; if (j >= 0) blur[j * w + x] = s / Math.min(2 * R + 1, j + R + 1); } }
   const d = new Uint16Array(n * 4), hf = THREE.DataUtils.toHalfFloat;
-  for (let j = 0, i = 0; j < H; j++) for (let x = 0; x < w; x++, i++) {
+  for (let j = 0, i = 0; j < H; j++) { if (soft && j % 40 === 0) await breathe(); for (let x = 0; x < w; x++, i++) {
     const l = h[x ? i - 1 : i], r = h[x < w - 1 ? i + 1 : i], u = h[j ? i - w : i], b = h[j < H - 1 ? i + w : i];
     d[i * 4] = hf(h[i]); d[i * 4 + 1] = hf((r - l) / (2 * dx)); d[i * 4 + 2] = hf((b - u) / (2 * dz));
     d[i * 4 + 3] = hf(Math.min(1, Math.max(0, 0.62 + (h[i] - blur[i]) * 0.75)));
-  }
+  } }
   const tex = new THREE.DataTexture(d, w, H, THREE.RGBAFormat, THREE.HalfFloatType);
   tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter; tex.generateMipmaps = true; tex.anisotropy = 8; tex.needsUpdate = true;
   return tex;
@@ -105,7 +107,8 @@ export const EVEREST_EX = 1.28;
 export const everestPath = () => new THREE.CatmullRomCurve3([[86.12, 27.64, 6.4], [86.55, 27.60, 6.7], [86.93, 27.66, 7.0]].map(([lo, la, h]) => new THREE.Vector3(wx(lo), h, wz(la))));
 
 export type World = Awaited<ReturnType<typeof buildWorld>>;
-export type Range = 'annapurna' | 'everest';
+export type Range = 'annapurna' | 'everest' | 'range';
+interface Fine { t: THREE.Texture; b: THREE.Vector4; c: THREE.Texture; f: THREE.Texture }
 
 export async function buildWorld({ low = false } = {}) {
   const T = (await (await fetch(resolve(url('/terrain/meta.json')))).json()) as Record<'nepal' | Range, Grid>;
@@ -116,11 +119,11 @@ export async function buildWorld({ low = false } = {}) {
   for (const t of [colA, formA, colE, formE]) { t.flipY = false; t.anisotropy = 16; t.needsUpdate = true; } colA.colorSpace = colE.colorSpace = THREE.SRGBColorSpace;
   const box = (b: Box) => new THREE.Vector4(wx(b[0]), wz(b[3]), wx(b[2]), wz(b[1]));
   const bN = box(T.nepal.bbox), noise = noiseTexture();
-  const fine = { annapurna: { t: heightTexture(hA, T.annapurna), b: box(T.annapurna.bbox), c: colA, f: formA }, everest: { t: heightTexture(hE, T.everest), b: box(T.everest.bbox), c: colE, f: formE } };
+  const fine: Partial<Record<Range, Fine>> & Record<'annapurna' | 'everest', Fine> = { annapurna: { t: await heightTexture(hA, T.annapurna), b: box(T.annapurna.bbox), c: colA, f: formA }, everest: { t: await heightTexture(hE, T.everest), b: box(T.everest.bbox), c: colE, f: formE } };
   ground.colorSpace = THREE.SRGBColorSpace; ground.flipY = false; ground.anisotropy = 8; ground.needsUpdate = true;
 
   const U = {
-    tN: { value: heightTexture(hN, T.nepal) }, tF: { value: fine.annapurna.t }, bN: { value: bN }, bF: { value: fine.annapurna.b }, tC: { value: fine.annapurna.c }, tS: { value: fine.annapurna.f },
+    tN: { value: await heightTexture(hN, T.nepal) }, tF: { value: fine.annapurna.t }, bN: { value: bN }, bF: { value: fine.annapurna.b }, tC: { value: fine.annapurna.c }, tS: { value: fine.annapurna.f },
     tG: { value: ground }, tB: { value: borderTexture(T.nepal.bbox) }, tZ: { value: noise },
     uSunDir: { value: new THREE.Vector3(1, 0.3, 0.4).normalize() }, uSunCol: { value: new THREE.Color() }, uZenith: { value: new THREE.Color() }, uHorizon: { value: new THREE.Color() },
     uFog: { value: new THREE.Color() }, uGlow: { value: new THREE.Color() }, uAmb: { value: new THREE.Color() },
@@ -143,13 +146,16 @@ export async function buildWorld({ low = false } = {}) {
   const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), skyMat); sky.frustumCulled = false; sky.renderOrder = -10; scene.add(sky);
 
   // land
-  const landMat = (hole: boolean) => new THREE.ShaderMaterial({
-    uniforms: U, defines: (hole ? { HOLE: 1 } : {}) as Record<string, number>,
+  const landMat = (hole: boolean, fan = false) => new THREE.ShaderMaterial({
+    uniforms: U, defines: (hole ? { HOLE: 1 } : fan ? { FAN: 1 } : {}) as Record<string, number>,
     vertexShader: `varying vec3 vP; varying vec4 vL; ${SAMPLE} uniform float uEx,uHole;
       void main(){ vec4 w=modelMatrix*vec4(position,1.); vL=land(w.xz); w.y=vL.x*uEx; vP=w.xyz;
         #ifdef HOLE
           // the wide mesh carries on under the detailed block for a few km, sinking as it goes, so no crack can open between the two
           { vec2 q=uvIn(bF,w.xz), e=min(q,1.-q)*(bF.zw-bF.xy); w.y-=uHole*smoothstep(0.,4.,min(e.x,e.y))*.5*uEx; }
+        #endif
+        #ifdef FAN
+          { vec2 q=w.xz-cameraPosition.xz; w.y-=dot(q,q)/${CURVE.toFixed(1)}*uEx; } // far enough to see the curve of the Earth
         #endif
         gl_Position=projectionMatrix*viewMatrix*w; }`,
     fragmentShader: `varying vec3 vP; varying vec4 vL; ${SAMPLE} ${AIR} ${pics}
@@ -272,13 +278,34 @@ export async function buildWorld({ low = false } = {}) {
   /** The highest sample close to a peak's listed position: [lon, lat, km]. */
   const summit = (lon: number, lat: number) => { let best = [lon, lat, -1]; for (let a = -0.02; a <= 0.02; a += 0.0014) for (let b = -0.02; b <= 0.02; b += 0.0014) { const h = heightAt(lon + a, lat + b); if (h > best[2]) best = [lon + a, lat + b, h]; } return best; };
 
+  // The whole range, Dhaulagiri to Kanchenjunga, for looking out from any scheduled flight. It loads once the page is up.
+  // Its mesh is a fan opening from the aircraft, so distant ridges get as many points across the picture as near ones.
+  let fan: THREE.Mesh | undefined, hR: Float32Array | undefined, asked: Promise<void> | undefined, lost = false; const fanMat = landMat(false, true);
+  const fanMesh = () => {
+    const nx = low ? 520 : 1180, rows: number[] = []; for (let i = 0, n = low ? 50 : 110; i < n; i++) rows.push(1.2 * Math.pow(28 / 1.2, i / n)); for (let r = 28, d = low ? 0.42 : 0.19; r < 135; r += d) rows.push(r); for (let i = 0, n = low ? 40 : 90; i <= n; i++) rows.push(135 * Math.pow(260 / 135, i / n));
+    const nz = rows.length, pos = new Float32Array((nx + 1) * nz * 3), idx = new Uint32Array(nx * (nz - 1) * 6), half = 72 * Math.PI / 180;
+    for (let j = 0, k = 0; j < nz; j++) for (let i = 0; i <= nx; i++) { const a = (i / nx * 2 - 1) * half; pos[k++] = Math.sin(a) * rows[j]; pos[k++] = 0; pos[k++] = -Math.cos(a) * rows[j]; }
+    for (let j = 0, k = 0; j < nz - 1; j++) for (let i = 0; i < nx; i++) { const a = j * (nx + 1) + i, b = a + nx + 1; idx[k++] = a; idx[k++] = a + 1; idx[k++] = b; idx[k++] = b; idx[k++] = a + 1; idx[k++] = b + 1; }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(new THREE.BufferAttribute(idx, 1)); const m = new THREE.Mesh(g, fanMat); m.frustumCulled = false; m.visible = false; scene.add(m); return m;
+  };
+  const loadRange = (gl: THREE.WebGLRenderer, done: () => void) => asked ??= (async () => {
+    const t = T.range, [h, c, f] = await Promise.all([unpack('range', t), tex(`/terrain/range_colour${z}.webp`), tex(`/terrain/range_form${z}.webp`)]); hR = h; let g = h, q = t;
+    if (low) { const w = t.w >> 1, H = t.h >> 1; g = new Float32Array(w * H); for (let j = 0; j < H; j++) for (let i = 0; i < w; i++) g[j * w + i] = Math.max(h[2 * j * t.w + 2 * i], h[2 * j * t.w + 2 * i + 1], h[(2 * j + 1) * t.w + 2 * i], h[(2 * j + 1) * t.w + 2 * i + 1]); q = { ...t, w, h: H }; }
+    for (const p of [c, f]) { p.flipY = false; p.anisotropy = 16; p.needsUpdate = true; } c.colorSpace = THREE.SRGBColorSpace;
+    const made = await heightTexture(g, q, true); for (const p of [made, c, f]) { gl.initTexture(p); await breathe(); } fan = fanMesh(); fine.range = { t: made, b: box(t.bbox), c, f }; done();
+  })().catch((e) => { console.warn('The full range did not load', e); lost = true; }); // the seat view then falls back to the plain map of Nepal
+  const groundAt = (lon: number, lat: number) => (hR && inside(T.range.bbox, lon, lat) ? pick(hR, T.range, lon, lat) : heightAt(lon, lat));
+
   let active: Range = 'annapurna';
   return {
-    scene, U, sky, clouds, heightAt, summit, views, depth,
+    scene, U, sky, clouds, heightAt, groundAt, summit, views, depth, loadRange,
+    get ranged() { return !!fine.range; }, get settled() { return lost || !!fine.range; },
+    /** Opens the fan of mountains from this spot, facing `yaw` (0 = north, turning right). It stays put while the aircraft drifts, so ridges do not shimmer. */
+    spread(x: number, z: number, yaw: number, now: boolean) { if (fan && (now || Math.hypot(fan.position.x - x, fan.position.z - z) > 14)) { fan.position.set(x, 0, z); fan.rotation.y = -yaw; } },
     /** Which detailed block of mountains is in play. */
-    use(r: Range) { if (r === active) return; active = r; U.tF.value = fine[r].t; U.bF.value = fine[r].b; U.tC.value = fine[r].c; U.tS.value = fine[r].f; },
+    use(r: Range) { const q = fine[r]; if (r === active || !q) return; active = r; U.tF.value = q.t; U.bF.value = q.b; U.tC.value = q.c; U.tS.value = q.f; },
     view(isMap: boolean, cam: THREE.Vector3) {
-      wide.visible = isMap; coarse.visible = !isMap; U.uHole.value = isMap ? 0 : 1; near.annapurna.visible = !isMap && active === 'annapurna'; near.everest.visible = !isMap && active === 'everest';
+      const far = active === 'range' && !!fan; if (fan) fan.visible = far; wide.visible = isMap; coarse.visible = !isMap && !far; U.uHole.value = isMap ? 0 : 1; near.annapurna.visible = !isMap && active === 'annapurna'; near.everest.visible = !isMap && active === 'everest';
       clouds.visible = U.uCloud.value > 0.01; clouds.position.set(cam.x, 0, cam.z);
       const y = cam.y / U.uEx.value; // draw the sheets back to front from either side
       for (const m of clouds.children as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>[]) m.renderOrder = 20 - Math.abs(m.material.uniforms.uY.value - y) * 4;
@@ -287,7 +314,7 @@ export async function buildWorld({ low = false } = {}) {
       views?.dispose(); probes.forEach((m) => m.dispose());
       scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); ([] as THREE.Material[]).concat(m.material).forEach((q) => q.dispose()); } });
       for (const u of Object.values(U)) if ((u.value as THREE.Texture)?.isTexture) (u.value as THREE.Texture).dispose();
-      for (const f of Object.values(fine)) { f.t.dispose(); f.c.dispose(); f.f.dispose(); }
+      fanMat.dispose(); for (const f of Object.values(fine)) { f.t.dispose(); f.c.dispose(); f.f.dispose(); }
     },
   };
 }

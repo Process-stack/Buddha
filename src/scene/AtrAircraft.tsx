@@ -3,6 +3,7 @@ import { useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
 import { FILES, withDraco } from '../lib/assets';
 import { clamp, ease, span } from '../lib/maths';
+import type { Screen } from '../lib/seat';
 import { quality } from '../lib/quality';
 
 export interface AircraftState {
@@ -16,7 +17,7 @@ export interface AircraftState {
   /** How bright lamps and cabin should read: 1 at dusk, lower in full daylight. */
   dusk: number;
 }
-export interface AircraftHandle { update(s: AircraftState, dt: number): void }
+export interface AircraftHandle { update(s: AircraftState, dt: number): void; /** Seen from a seat inside: only the wing, engines and propellers are left. */ inside(on: boolean): void; /** Does the wing or an engine cover this direction from this seat? */ covers: Screen }
 
 const mesh = (o: THREE.Object3D) => o as THREE.Mesh<THREE.BufferGeometry, THREE.MeshPhysicalMaterial>;
 /** Meshes below a named node: a glTF node with several materials becomes a group. */
@@ -68,7 +69,13 @@ export const AtrAircraft = forwardRef<AircraftHandle, { sun: THREE.Vector3; sunC
     const lamp = (n: string) => { const l = meshes(get(n)).map((m) => { m.material = m.material.clone(); m.castShadow = false; return m.material; }); return (power: number) => l.forEach((m) => { m.emissiveIntensity = power; }); };
     const gear = (['Gear_Front', 'Gear_Left', 'Gear_Right'] as const).map((n) => { const o = get(n)!; return { o, base: o.quaternion.clone() }; });
     const glass = meshes(get('Cabin_Glass')).map((m) => m.material);
-    return { prop, gear, glass, red: lamp('Nav_Red'), green: lamp('Nav_Green'), beacon: lamp('Beacon'), belly: lamp('Beacon_Belly'), strobe: lamp('Strobe_Tail'), lamps: lamp('Lamps') };
+    // the wing and engines on their own, for looking at them from inside the cabin
+    const body = meshes(get('Airframe')), wings = body.map((m) => {
+      const g = m.geometry, p = g.attributes.position, i = g.index!, keep: number[] = []; for (let k = 0; k < i.count; k += 3) { const a = i.getX(k), b = i.getX(k + 1), c = i.getX(k + 2), far = (q: number) => Math.abs(p.getZ(q)) > 1.52 && p.getX(q) > -6; if (far(a) && far(b) && far(c)) keep.push(a, b, c); }
+      const w = new THREE.BufferGeometry(); for (const n of Object.keys(g.attributes)) w.setAttribute(n, g.attributes[n]); w.setIndex(keep); const o = new THREE.Mesh(w, m.material); o.visible = false; o.frustumCulled = false; m.parent!.add(o); return o;
+    });
+    const hull = [...body, ...['Cabin_Glass', 'Gear_Front', 'Gear_Left', 'Gear_Right', 'Lamps', 'Beacon', 'Beacon_Belly'].flatMap((n) => meshes(get(n)))];
+    return { hull, wings, prop, gear, glass, red: lamp('Nav_Red'), green: lamp('Nav_Green'), beacon: lamp('Beacon'), belly: lamp('Beacon_Belly'), strobe: lamp('Strobe_Tail'), lamps: lamp('Lamps') };
   }, [scene, sun, sunColour]);
 
   // volumetric cones: open-ended, brightest at the lamp
@@ -77,7 +84,10 @@ export const AtrAircraft = forwardRef<AircraftHandle, { sun: THREE.Vector3; sunC
   const pool = useRef<THREE.SpotLight>(null), wash = useRef<THREE.PointLight>(null), aim = useMemo(() => { const o = new THREE.Object3D(); o.position.set(26, -2.6, 0); return o; }, []);
   const beams = useRef<THREE.Group>(null);
 
+  const panes = useRef<THREE.Group>(null), within = useRef(false);
   useImperativeHandle(ref, () => ({
+    covers: (eye, dir) => { const w = kit.wings[0]; if (!w) return false; kit.wings.forEach((m) => m.updateWorldMatrix(true, false)); RAY.set(VA.set(...eye).applyMatrix4(w.matrixWorld), VB.set(...dir).transformDirection(w.matrixWorld)); RAY.far = 16; kit.wings.forEach((m) => { m.visible = true; }); const hit = RAY.intersectObjects(kit.wings, false).length > 0; kit.wings.forEach((m) => { m.visible = within.current; }); return hit; },
+    inside(on) { within.current = on; for (const m of kit.hull) m.visible = !on; for (const m of kit.wings) m.visible = on; if (panes.current) panes.current.visible = !on; if (on && beams.current) beams.current.visible = false; },
     update({ time, throttle, gear, landing, dusk }, dt) {
       // stage one: crisp blades at idle. Stage two: the blurred disc as power comes up.
       const rps = quality.still ? 0 : 0.55 + throttle * 15; spin.current = (spin.current + rps * dt * Math.PI * 2) % (Math.PI * 2);
@@ -92,19 +102,19 @@ export const AtrAircraft = forwardRef<AircraftHandle, { sun: THREE.Vector3; sunC
       kit.red(11 * l); kit.green(9 * l); kit.beacon(0.25 + 30 * b * l); kit.belly(0.25 + 30 * flash(1.15, 0.56, 0.17) * l); kit.strobe(0.1 + 34 * Math.max(flash(1.4, 0.3, 0.05), flash(1.4, 0.18, 0.05)) * l); kit.lamps(0.4 + landing * 16);
       if (wash.current) wash.current.intensity = b * 26 * l * dusk;
       for (const m of kit.glass) m.emissiveIntensity = 0.03 + 0.12 * dusk;
-      cone.uniforms.uOn.value = landing * (0.35 + 0.65 * dusk); if (beams.current) beams.current.visible = landing > 0.01 && !quality.low;
+      cone.uniforms.uOn.value = landing * (0.35 + 0.65 * dusk); if (beams.current) beams.current.visible = landing > 0.01 && !quality.low && !within.current;
       if (pool.current) pool.current.intensity = landing * 420 * dusk;
       // gear folds away: nose leg forwards, main legs in towards the fuselage
       const up = ease(1 - clamp(gear)); for (const { o, base } of kit.gear) { o.visible = up < 0.98; o.quaternion.copy(base).multiply(Q.setFromAxisAngle(o.name === 'Gear_Front' ? Z : XA, (o.name === 'Gear_Left' ? -1 : 1) * up * (o.name === 'Gear_Front' ? 1.5 : 1.25))); o.scale.setScalar(1 - 0.25 * up); }
     },
   }), [kit, cone]);
 
-  useEffect(() => () => { cone.dispose(); beam.dispose(); for (const p of kit.prop) p.disc.dispose(); }, [kit, cone, beam]);
+  useEffect(() => () => { cone.dispose(); beam.dispose(); for (const p of kit.prop) p.disc.dispose(); for (const m of kit.wings) { m.removeFromParent(); m.geometry.dispose(); } }, [kit, cone, beam]);
 
   return (
     <group>
       <primitive object={scene} />
-      <WindowFrame side={1} /><WindowFrame side={-1} />
+      <group ref={panes}><WindowFrame side={1} /><WindowFrame side={-1} /></group>
       <group ref={beams}>
         {[-1.32, 1.32].map((z) => <mesh key={z} geometry={beam} material={cone} position={[1.7, -1.05, z]} scale={[1, 0.7, 0.7]} rotation={[0, 0, -0.055]} renderOrder={8} />)}
         <mesh geometry={beam} material={cone} position={[10.2, -1.62, 0]} rotation={[0, 0, -0.03]} scale={[0.6, 0.6, 0.6]} renderOrder={8} />
@@ -131,4 +141,5 @@ export function WindowFrame({ side }: { side: 1 | -1 }) {
     </group>
   );
 }
+const RAY = new THREE.Raycaster(), VA = new THREE.Vector3(), VB = new THREE.Vector3();
 const Q = new THREE.Quaternion(), Z = new THREE.Vector3(0, 0, 1), XA = new THREE.Vector3(1, 0, 0);

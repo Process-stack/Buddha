@@ -31,11 +31,16 @@ Add `?q=low` or `?q=high` to the address to force the light or full version. Pho
 | Golden-hour join between clouds and airport | `#plate` in `src/App.tsx`, pictures in `public/sky`, retaken with `scripts/sky_plate.py` |
 | Volume clouds | `src/scene/clouds.ts` |
 | Cabin | `src/scene/Cabin.tsx` |
+| "Pick your seat": which peaks each seat sees | `src/lib/seat.ts` (positions, heights, sight lines), `Seat` in `src/App.tsx` (the seat map), `seatShot` in `src/lib/director.ts` (the camera) |
 | Apron and runway | `src/scene/Tarmac.tsx` |
 
 ## The journey
 
-The opening film, then clouds, the aircraft at Pokhara, in through a cabin window, out on the mountain side, along the peaks to Everest, the propeller, take-off into the sunrise, then the route map.
+The opening film, then clouds, the aircraft at Pokhara, in through a cabin window, out on the mountain side, along the peaks to Everest, the propeller, a seat of your choice on any route, take-off into the sunrise, then the route map.
+
+### How the seat view works
+
+Every route is flown over real elevation data from Dhaulagiri to Kanchenjunga. For the chosen row, side and minute, `seat.ts` checks each named summit against the direction of the window, the ridges in between, the curve of the Earth, and the modelled wing and engines. It opens at the moment with the most mountain in view. Two things are assumptions to check with the airline: the cruising heights (`cruise` in `seat.ts`) and the 17 rows, taken from the 68-seat ATR 72-500. Heights are drawn a fifth taller than life (`TALL`). Distances are true. The range loads just after the page is ready, about 6 MB on a computer and 3 MB on a phone.
 
 ## Blender (tested on 4.5)
 
@@ -48,7 +53,7 @@ The opening film, then clouds, the aircraft at Pokhara, in through a cabin windo
 | `bake_for_web.py` | Bakes base colour, normal and ORM, exports `exports/atr72_realistic.glb` and copies it to `public/models`. The mountains have their own script, below. |
 | `render_sky_hdr.py` | Renders `public/hdri/himalaya_golden.hdr` from the apron at Pokhara. |
 | `build_cabin.py`, then `export_cabin.py` | Models the cabin, bakes the sunrise into it and writes `public/models/cabin.glb`. |
-| `mountain_detail.py annapurna everest` | Plain Python, no Blender. Builds the mountain heights, surface and shadows in `public/terrain` from the survey data in `blender/data`. |
+| `mountain_detail.py annapurna everest range` | Plain Python, no Blender. Builds the mountain heights, surface and shadows in `public/terrain` from the survey data in `blender/data`. |
 | `make_everest.sh` | Run `mountain_detail.py everest` first. Renders the Everest fly-past in Cycles: 31 views along the flight and one wide view for the aircraft section, about an hour and a half on two CPU cores. It runs `everest_mesh.py` (survey, rock and snow), `everest_views.py` (Blender) and `pack_everest.py` (haze and web pictures). Set `BPY` to a Python that has `bpy` 4.5. |
 | `render_hero.py`, `cloud_volumes.py`, then `compose_hero.py` | Make the opening film, `public/video/hero.mp4`. The last two are plain Python and need ffmpeg. |
 | `build_atr72.py` | Builds the aircraft and paints its livery. Needs Pillow in Blender's Python. Skip it if you bring your own mesh. |

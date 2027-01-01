@@ -1,6 +1,6 @@
 """mountain_detail.py: turns the elevation blocks into the mountains you see on the site.
 
-    python mountain_detail.py annapurna everest [--preview]        (numpy, scipy, Pillow)
+    python mountain_detail.py annapurna everest range [--preview]        (numpy, scipy, Pillow)
 
 Where the survey is coarse it carves erosion gullies that follow the real slopes. It then decides, metre by metre,
 what lies there (snow, ice, rock, scree, alpine grass, forest, terraces) from height, steepness, aspect and hollows,
@@ -11,7 +11,9 @@ import numpy as np
 from PIL import Image
 from scipy.ndimage import gaussian_filter as G, map_coordinates, zoom
 HERE = os.path.dirname(os.path.abspath(__file__)); OUT = os.path.join(HERE, '..', 'public', 'terrain'); rng = np.random.default_rng(3); F = np.float32
-SUN = {'annapurna': (1.0, .24), 'everest': (1.3, .36)}
+SUN = {'annapurna': (1.0, .24), 'everest': (1.3, .36), 'range': (1.3, .36)}
+MESH = {'range': 150}   # metres between mesh heights; 62 for the two close blocks
+CREST = ((82.9, 83.49, 84.56, 85.13, 85.52, 86.93, 88.15, 88.5), (28.75, 28.70, 28.55, 28.39, 28.26, 27.99, 27.70, 27.65))   # where the main ridge runs, for the dry side behind it
 sm = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (b - a), 0, 1))
 def noise(shape, cell, seed):  # smooth value noise, cell in pixels
     r = np.random.default_rng(seed); h, w = shape; g = r.random((int(h / cell) + 4, int(w / cell) + 4)).astype(F); y = np.arange(h, dtype=F) / cell + 1; x = np.arange(w, dtype=F) / cell + 1
@@ -62,7 +64,7 @@ def run(name):
     face = lambda t, s: tile(t, y / s, h / s) * wx + tile(t, x / s, h / s) * (1 - wx); flat = lambda t, s: tile(t, x / s, y / s)
     rockd = face(rl, 2300.) * .55 + face(r2, 1100.) * .30 + face(rl, 610.) * .35
     # ---- ground cover
-    dry = sm(28.62, 28.80, lat - (box[0] - 83.35) * 0) if name == 'annapurna' else sm(28.02, 28.22, lat); line = 4950 + 620 * dry - 260 * north
+    dry = sm(28.62, 28.80, lat - (box[0] - 83.35) * 0) if name == 'annapurna' else sm(28.02, 28.22, lat) if name == 'everest' else sm(.05, .25, lat - np.interp(box[0] + x / 98290, *CREST).astype(F)); line = 4950 + 620 * dry - 260 * north
     hold = 1.02 + .55 * sm(5700, 7300, h) + .38 * hollow2 + .30 * hollow - .22 * gul + .16 * north; snow = sm(-260, 420, h - line + (n1 - .5) * 700 + (n2 - .5) * 420 + hollow * 210) * (1 - sm(-.16, .20, sl2 - hold + rockd * .13 + (n3 - .5) * .30))
     snow = np.maximum(snow, .8 * sm(300, 900, h - line) * sm(.35, .9, hollow2) * (1 - sm(1.7, 2.4, sl2)))          # snow lodged in the gullies
     rib = sm(.1, -.9, hollow2) * sm(.9, 1.5, sl2); snow *= 1 - .55 * rib
@@ -84,9 +86,9 @@ def run(name):
     enc = lambda s: .5 + .5 * np.sign(s) * np.sqrt(np.minimum(np.abs(s), 4) / 4); form = np.stack([enc(gx), enc(gy), lit], -1)
     for a_, n_, q in ((col, 'colour', 84), (form, 'form', 86)):
         im = Image.fromarray((np.clip(a_, 0, 1) * 255 + .5).astype(np.uint8)); p = os.path.join(OUT, f'{name}_{n_}.webp'); im.save(p, 'WEBP', quality=q, method=5); im.resize((S[1] // 2, S[0] // 2), Image.BOX).save(p.replace('.webp', '_s.webp'), 'WEBP', quality=q - 4, method=5); print(' ', n_, os.path.getsize(p) // 1024, 'KB', os.path.getsize(p.replace('.webp', '_s.webp')) // 1024, 'KB', flush=True)
-    # ---- heights for the mesh, about 62 m apart
-    W, H = int(S[1] * res / 62), int(S[0] * res / 62); m = map_coordinates(G(h, .5), [np.linspace(0, S[0] - 1, H)[:, None] * np.ones((1, W)), np.linspace(0, S[1] - 1, W)[None] * np.ones((H, 1))], order=1); step = 4; lo = int(m.min()); q = np.round((m - lo) / step).astype(np.int32); d = q.copy(); d[1:, 1:] = q[1:, 1:] - q[1:, :-1] - q[:-1, 1:] + q[:-1, :-1]; d[0, 1:] = np.diff(q[0]); d[1:, 0] = np.diff(q[:, 0]); e = ((d << 1) ^ (d >> 31)).astype(np.uint16).ravel(); open(os.path.join(OUT, name + '.bin'), 'wb').write(gzip.compress((e & 255).astype(np.uint8).tobytes() + (e >> 8).astype(np.uint8).tobytes(), 9))
-    meta = json.load(open(os.path.join(OUT, 'meta.json'))); meta[name] = dict(w=W, h=H, min=lo, step=step, bbox=box); meta.pop('range', None) if name == 'everest' else None; json.dump(meta, open(os.path.join(OUT, 'meta.json'), 'w'), indent=1); print(' done %.0fs, mesh %dx%d %d KB' % (time.time() - t0, W, H, os.path.getsize(os.path.join(OUT, name + '.bin')) // 1024), flush=True)
+    # ---- heights for the mesh
+    dm = MESH.get(name, 62); W, H = int(S[1] * res / dm), int(S[0] * res / dm); m = map_coordinates(G(h, .5), [np.linspace(0, S[0] - 1, H)[:, None] * np.ones((1, W)), np.linspace(0, S[1] - 1, W)[None] * np.ones((H, 1))], order=1); step = 4; lo = int(m.min()); q = np.round((m - lo) / step).astype(np.int32); d = q.copy(); d[1:, 1:] = q[1:, 1:] - q[1:, :-1] - q[:-1, 1:] + q[:-1, :-1]; d[0, 1:] = np.diff(q[0]); d[1:, 0] = np.diff(q[:, 0]); e = ((d << 1) ^ (d >> 31)).astype(np.uint16).ravel(); open(os.path.join(OUT, name + '.bin'), 'wb').write(gzip.compress((e & 255).astype(np.uint8).tobytes() + (e >> 8).astype(np.uint8).tobytes(), 9))
+    meta = json.load(open(os.path.join(OUT, 'meta.json'))); meta[name] = dict(w=W, h=H, min=lo, step=step, bbox=box); json.dump(meta, open(os.path.join(OUT, 'meta.json'), 'w'), indent=1); print(' done %.0fs, mesh %dx%d %d KB' % (time.time() - t0, W, H, os.path.getsize(os.path.join(OUT, name + '.bin')) // 1024), flush=True)
     if '--preview' in sys.argv:
         az, el = SUN[name]; nz = 1 / np.sqrt(1 + slope ** 2); ndl = np.clip((-gx * math.sin(az) * math.cos(el) - gy * math.cos(az) * math.cos(el) + math.sin(el)) * nz, 0, 1); v = col ** 2.2 * (ndl * lit * np.array([3.2, 2.7, 2.2]).reshape(3, 1, 1)).transpose(1, 2, 0) + col ** 2.2 * np.array([.22, .30, .45]); Image.fromarray((np.clip(v, 0, 1) ** (1 / 2.2) * 255).astype(np.uint8)).save('/tmp/prev_%s.png' % name)
 for n in [a for a in sys.argv[1:] if not a.startswith('--')]: run(n)

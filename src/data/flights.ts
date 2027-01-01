@@ -94,7 +94,7 @@ export function routeInfo(from: string, to: string): Route {
   return { from, to, a, b, f, bearing, km, side, compass };
 }
 
-export interface Peak { name: string; ne: string; m: string; lat: number; lon: number; top?: boolean }
+export interface Peak { name: string; ne?: string; m: string; lat: number; lon: number; top?: boolean }
 export const PEAKS: Peak[] = [
   { name: 'Gauri Shankar', ne: 'गौरीशंकर', m: '7,134', lat: 27.965, lon: 86.336 },
   { name: 'Menlungtse', ne: 'मेलुङत्से', m: '7,181', lat: 27.9736, lon: 86.4317 },
@@ -105,6 +105,28 @@ export const PEAKS: Peak[] = [
   { name: 'Lhotse', ne: 'ल्होत्से', m: '8,516', lat: 27.9617, lon: 86.9333 },
   { name: 'Ama Dablam', ne: 'आमा दब्लम', m: '6,812', lat: 27.8617, lon: 86.8614 },
   { name: 'Makalu', ne: 'मकालु', m: '8,485', lat: 27.8897, lon: 87.0886 },
+];
+/** Every named summit a passenger might see from a scheduled flight, Dhaulagiri to Kanchenjunga. */
+export const RANGE: Peak[] = [
+  ...PEAKS,
+  { name: 'Dhaulagiri', m: '8,167', lat: 28.6967, lon: 83.4875 },
+  { name: 'Annapurna I', m: '8,091', lat: 28.5958, lon: 83.8203 },
+  { name: 'Annapurna South', m: '7,219', lat: 28.5181, lon: 83.8061 },
+  { name: 'Machapuchare', m: '6,993', lat: 28.495, lon: 83.9492 },
+  { name: 'Annapurna III', m: '7,555', lat: 28.5856, lon: 83.9903 },
+  { name: 'Annapurna IV', m: '7,525', lat: 28.5372, lon: 84.0825 },
+  { name: 'Annapurna II', m: '7,937', lat: 28.5358, lon: 84.1217 },
+  { name: 'Lamjung Himal', m: '6,983', lat: 28.4828, lon: 84.1889 },
+  { name: 'Manaslu', m: '8,163', lat: 28.5497, lon: 84.5597 },
+  { name: 'Himalchuli', m: '7,893', lat: 28.4347, lon: 84.6392 },
+  { name: 'Ngadi Chuli', m: '7,871', lat: 28.5033, lon: 84.5675 },
+  { name: 'Ganesh Himal', m: '7,422', lat: 28.3914, lon: 85.1272 },
+  { name: 'Langtang Lirung', m: '7,234', lat: 28.2561, lon: 85.5169 },
+  { name: 'Shishapangma', m: '8,027', lat: 28.3532, lon: 85.7797 },
+  { name: 'Dorje Lakpa', m: '6,966', lat: 28.1739, lon: 85.7797 },
+  { name: 'Chamlang', m: '7,319', lat: 27.775, lon: 86.9797 },
+  { name: 'Jannu', m: '7,711', lat: 27.6825, lon: 88.0442 },
+  { name: 'Kanchenjunga', m: '8,586', lat: 27.7025, lon: 88.1475 },
 ];
 
 export const nice = (m: number) => (m < 60 ? `${m} minutes` : m === 60 ? '1 hour' : `1 hour ${m - 60} minutes`);

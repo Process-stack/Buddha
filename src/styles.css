@@ -37,7 +37,7 @@ header #menu{text-shadow:none}
 .on-white{background:#fff}
 
 /* the journey: empty stretches of page that move the camera */
-#sky-run{height:210vh}#arrive{height:270vh;scroll-margin-top:-140vh}#cabin{height:380vh;scroll-margin-top:-160vh}#everest{height:470vh;scroll-margin-top:-45vh}#aircraft{height:270vh;scroll-margin-top:-40vh;cursor:grab;touch-action:pan-y;user-select:none}#aircraft.drag{cursor:grabbing}#takeoff{height:360vh;scroll-margin-top:-190vh}
+#sky-run{height:210vh}#arrive{height:270vh;scroll-margin-top:-140vh}#cabin{height:380vh;scroll-margin-top:-160vh}#everest{height:470vh;scroll-margin-top:-45vh}#aircraft{height:270vh;scroll-margin-top:-40vh;cursor:grab;touch-action:pan-y;user-select:none}#seat{height:330vh;scroll-margin-top:-60vh;cursor:grab;touch-action:pan-y;user-select:none}#aircraft.drag,#seat.drag{cursor:grabbing}#takeoff{height:360vh;scroll-margin-top:-190vh}
 #plate{position:fixed;inset:0;z-index:1;opacity:0;visibility:hidden;overflow:hidden;pointer-events:none}#plate img{display:block;width:100%;height:100%;object-fit:cover;will-change:transform}
 #veil{position:fixed;inset:0;z-index:1;opacity:0;pointer-events:none}
 .stops{position:fixed;inset:0;z-index:2;pointer-events:none;overflow:hidden}
@@ -117,6 +117,24 @@ dd{margin:0;font-weight:700;font-size:1.12rem}
 .parts label{display:flex;align-items:center;gap:12px;font-weight:550;margin-left:auto}
 .parts input{width:clamp(120px,14vw,220px);accent-color:var(--marigold);cursor:ew-resize}
 
+/* seat */
+.seat{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:20px 5vw}
+.say p{margin-top:16px;max-width:46ch;font-size:1.13rem;font-weight:450;line-height:1.42;min-height:4.3em;text-wrap:pretty}
+.say p b{font-weight:700}
+.switch{margin-top:12px;border:0;background:none;padding:6px 0 3px;font-weight:650;font-size:1.13rem;border-bottom:2px solid var(--marigold);color:var(--marigold);cursor:pointer}
+.pick{width:min(520px,44vw);display:grid;gap:18px}
+.stop .pick .finder{margin:0;width:100%}.pick .finder label{flex:1;min-width:0}.pick .finder select{width:100%;font-size:1.4rem}
+.plan{pointer-events:auto;overflow-x:auto;scrollbar-width:none}.plan::-webkit-scrollbar{display:none}
+.peakside{padding:0 24px 3px;display:flex;align-items:end;gap:12px;font-weight:550;line-height:1}.peakside svg{flex:1;min-width:0;height:15px;fill:rgba(255,255,255,.85)}
+.hull{display:grid;gap:3px;padding:6px 14px;border:2px solid rgba(255,255,255,.5);border-radius:16px}
+.hull.left{border-radius:16px 46px 46px 16px;padding-right:34px}.hull.right{border-radius:46px 16px 16px 46px;padding-left:34px}
+.line{display:grid;grid-template-columns:repeat(17,minmax(0,1fr))}
+.line:nth-child(3){margin-top:9px}
+.line input{appearance:none;margin:0;width:100%;height:22px;cursor:pointer;border-radius:5px;background:content-box rgba(255,255,255,.34);padding:2px;border:0}
+.line.good input{background-color:rgba(255,255,255,.95)}.line.good.aisle input{background-color:rgba(255,255,255,.62)}
+.line input:hover{background-color:#ffd27d}.hull .line input:checked{background-color:var(--marigold);padding:0;box-shadow:0 0 0 1px var(--marigold)}
+.when{display:flex;align-items:center;gap:14px;font-weight:550}.when input{flex:1;min-width:0;accent-color:var(--marigold);cursor:ew-resize}.when output{min-width:3.6em;text-align:right;font-variant-numeric:tabular-nums}
+
 /* company */
 #company{background:#fff;color:var(--ink);z-index:2}
 .co-top{padding:clamp(72px,13vh,140px) var(--pad) clamp(64px,11vh,120px);display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:40px 6vw}
@@ -131,9 +149,9 @@ dd{margin:0;font-weight:700;font-size:1.12rem}
 .call div p{margin-top:20px;font-size:1.25rem}
 address{font-style:normal;display:grid;gap:16px;font-size:1.15rem}
 footer{padding:28px var(--pad) 36px;display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:14px 6vw;font-size:1rem;color:var(--soft)}
-footer p{max-width:78ch}
+footer p{max-width:78ch}footer p:nth-child(3){grid-column:-2}
 
-.no3d #sky-run,.no3d #arrive,.no3d #cabin,.no3d #everest,.no3d #aircraft,.no3d #takeoff{height:0}
+.no3d #sky-run,.no3d #arrive,.no3d #cabin,.no3d #everest,.no3d #aircraft,.no3d #seat,.no3d #takeoff{height:0}
 .no3d .stops{position:static;background:var(--blue);padding:120px var(--pad) 60px;display:grid;gap:56px}.no3d .stops [data-show]{position:static;visibility:visible;opacity:1}.no3d .wordmark,.no3d .cue,.no3d #passing,.no3d #progress{display:none}
 .no3d #routes{height:auto}
 
@@ -146,6 +164,7 @@ footer p{max-width:78ch}
   .stop>p{font-size:1.05rem}
   .stop .finder{width:100%}.finder label{flex:1;min-width:0}.finder select{width:100%;font-size:1.4rem}
   .parts{gap:6px 18px}.parts label{margin-left:0;width:100%}.parts input{flex:1}
+  .seat{grid-template-columns:minmax(0,1fr);gap:12px}.seat::before{content:"";position:absolute;z-index:-1;inset:-80px calc(var(--pad)*-1) -80px;background:linear-gradient(transparent,rgba(9,16,42,.5) 110px,rgba(9,16,42,.6))}.seat h2{font-size:2.3rem}.say p{margin-top:8px;font-size:1rem;min-height:4.2em}.pick{width:100%;gap:12px}.plan{margin:0 calc(var(--pad)*-1);padding:0 var(--pad)}.hull,.peakside{min-width:476px}.line input{height:25px}
   .sheet{inset:auto 0 0;width:auto;height:56%;padding:18px var(--pad) 14px;transform:translateY(100%)}
   .sheet h2{font-size:1.45rem}.sheet .finder{margin-top:10px}.names{display:none}dl{margin:12px 0 10px}
   .note{font-size:.95rem;margin-top:8px;line-height:1.25}
