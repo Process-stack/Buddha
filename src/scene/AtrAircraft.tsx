@@ -17,7 +17,7 @@ export interface AircraftState {
   /** How bright lamps and cabin should read: 1 at dusk, lower in full daylight. */
   dusk: number;
 }
-export interface AircraftHandle { update(s: AircraftState, dt: number): void; /** Seen from a seat inside: only the wing, engines and propellers are left. */ inside(on: boolean): void; /** Does the wing or an engine cover this direction from this seat? */ covers: Screen }
+export interface AircraftHandle { update(s: AircraftState, dt: number): void; /** Seen from a seat inside: only the wing, engines and propellers are left. */ inside(on: boolean): void; /** Nothing to see, but it still casts its shadow: for when a picture stands in its place. */ ghost(on: boolean): void; /** Does the wing or an engine cover this direction from this seat? */ covers: Screen }
 
 const mesh = (o: THREE.Object3D) => o as THREE.Mesh<THREE.BufferGeometry, THREE.MeshPhysicalMaterial>;
 /** Meshes below a named node: a glTF node with several materials becomes a group. */
@@ -84,13 +84,14 @@ export const AtrAircraft = forwardRef<AircraftHandle, { sun: THREE.Vector3; sunC
   const pool = useRef<THREE.SpotLight>(null), wash = useRef<THREE.PointLight>(null), aim = useMemo(() => { const o = new THREE.Object3D(); o.position.set(26, -2.6, 0); return o; }, []);
   const beams = useRef<THREE.Group>(null);
 
-  const panes = useRef<THREE.Group>(null), within = useRef(false);
+  const panes = useRef<THREE.Group>(null), within = useRef(false), ghostly = useRef(false);
   useImperativeHandle(ref, () => ({
     covers: (eye, dir) => { const w = kit.wings[0]; if (!w) return false; kit.wings.forEach((m) => m.updateWorldMatrix(true, false)); RAY.set(VA.set(...eye).applyMatrix4(w.matrixWorld), VB.set(...dir).transformDirection(w.matrixWorld)); RAY.far = 16; kit.wings.forEach((m) => { m.visible = true; }); const hit = RAY.intersectObjects(kit.wings, false).length > 0; kit.wings.forEach((m) => { m.visible = within.current; }); return hit; },
+    ghost(on) { if (ghostly.current === on) return; ghostly.current = on; scene.parent?.traverse((o) => { const m = (o as THREE.Mesh).material; if (m) for (const q of [m].flat()) { q.userData.depth ??= q.depthWrite; q.colorWrite = !on; q.depthWrite = !on && q.userData.depth; } }); },
     inside(on) { within.current = on; for (const m of kit.hull) m.visible = !on; for (const m of kit.wings) m.visible = on; if (panes.current) panes.current.visible = !on; if (on && beams.current) beams.current.visible = false; },
     update({ time, throttle, gear, landing, dusk }, dt) {
       // stage one: crisp blades at idle. Stage two: the blurred disc as power comes up.
-      const rps = quality.still ? 0 : 0.55 + throttle * 15; spin.current = (spin.current + rps * dt * Math.PI * 2) % (Math.PI * 2);
+      const rps = quality.still || ghostly.current ? 0 : 0.55 + throttle * 15; spin.current = (spin.current + rps * dt * Math.PI * 2) % (Math.PI * 2);
       const disc = ease(span(throttle, 0.12, 0.55)), solid = 1 - ease(span(throttle, 0.22, 0.7));
       for (const [i, p] of kit.prop.entries()) {
         p.blades.rotation.x = -spin.current - i * 0.4; p.blur.visible = disc > 0.01; p.disc.uniforms.uOn.value = disc; p.disc.uniforms.uSpin.value = quality.still ? 0.4 : time * 7.3 + i;
@@ -100,10 +101,10 @@ export const AtrAircraft = forwardRef<AircraftHandle, { sun: THREE.Vector3; sunC
       const flash = (period: number, at: number, len: number) => { const u = (time + at) % period; return quality.still ? 0.35 : u < len ? Math.sin(u / len * Math.PI) : 0; };
       const b = flash(1.15, 0, 0.17), l = 0.45 + 0.55 * dusk;
       kit.red(11 * l); kit.green(9 * l); kit.beacon(0.25 + 30 * b * l); kit.belly(0.25 + 30 * flash(1.15, 0.56, 0.17) * l); kit.strobe(0.1 + 34 * Math.max(flash(1.4, 0.3, 0.05), flash(1.4, 0.18, 0.05)) * l); kit.lamps(0.4 + landing * 16);
-      if (wash.current) wash.current.intensity = b * 26 * l * dusk;
+      if (wash.current) wash.current.intensity = ghostly.current ? 0 : b * 26 * l * dusk;
       for (const m of kit.glass) m.emissiveIntensity = 0.03 + 0.12 * dusk;
       cone.uniforms.uOn.value = landing * (0.35 + 0.65 * dusk); if (beams.current) beams.current.visible = landing > 0.01 && !quality.low && !within.current;
-      if (pool.current) pool.current.intensity = landing * 420 * dusk;
+      if (pool.current) pool.current.intensity = ghostly.current ? 0 : landing * 420 * dusk;
       // gear folds away: nose leg forwards, main legs in towards the fuselage
       const up = ease(1 - clamp(gear)); for (const { o, base } of kit.gear) { o.visible = up < 0.98; o.quaternion.copy(base).multiply(Q.setFromAxisAngle(o.name === 'Gear_Front' ? Z : XA, (o.name === 'Gear_Left' ? -1 : 1) * up * (o.name === 'Gear_Front' ? 1.5 : 1.25))); o.scale.setScalar(1 - 0.25 * up); }
     },

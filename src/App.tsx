@@ -57,21 +57,14 @@ const PARTS: [Part, string, string][] = [
   ['tail', 'Tail', 'The tailplane rides high on the fin, clear of the air coming off the propellers.'],
 ];
 function Aircraft() {
-  const [open, setOpen] = useState<Part>('all'), [turn, setTurn] = useState(0), note = PARTS.find((p) => p[0] === open)?.[2];
-  const look = (p: Part) => { const n = open === p ? 'all' : p; setOpen(n); craft.part = n; craft.turn = 0; setTurn(0); };
-  useEffect(() => { // drag anywhere on the aircraft chapter to turn it
-    const el = document.querySelector<HTMLElement>('#aircraft')!; let x0 = 0, t0 = 0, on = false;
-    const down = (e: PointerEvent) => { on = true; x0 = e.clientX; t0 = craft.turn; el.setPointerCapture(e.pointerId); el.classList.add('drag'); }, move = (e: PointerEvent) => { if (!on) return; craft.turn = t0 + (e.clientX - x0) * 0.007; setTurn(((craft.turn * 180 / Math.PI + 540) % 360 + 360) % 360 - 180); }, end = () => { on = false; el.classList.remove('drag'); };
-    el.addEventListener('pointerdown', down); el.addEventListener('pointermove', move); el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
-    return () => { el.removeEventListener('pointerdown', down); el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', end); el.removeEventListener('pointercancel', end); };
-  }, []);
+  const [open, setOpen] = useState<Part>('all'), note = PARTS.find((p) => p[0] === open)?.[2];
+  const look = (p: Part) => { const n = open === p ? 'all' : p; setOpen(n); craft.part = n; };
   return (
     <section className="stop" data-in="aircraft" data-show="0.30 0.40 0.86 0.94" aria-labelledby="ac-h">
       <h2 id="ac-h">Aircraft</h2>
       <p>{note ?? 'Every flight is an ATR. The newest is 9N-AOS, the first ATR 72-600 in Nepal, which joined the fleet in September 2026.'}</p>
       <div className="parts">
         {PARTS.map(([p, n]) => <button key={p} type="button" aria-pressed={open === p} onClick={() => look(p)}>{n}</button>)}
-        <label>Turn <input type="range" min={-180} max={180} value={turn} onChange={(e) => { setTurn(+e.target.value); craft.turn = +e.target.value * Math.PI / 180; }} /></label>
       </div>
     </section>
   );
@@ -144,6 +137,7 @@ export default function App() {
           <div id="shade" aria-hidden="true" />
           <p className="cue" data-in="sky" data-show="-1 -0.5 0.05 0.16">Scroll to start the flight</p>
           <p className="wordmark" aria-hidden="true" data-in="arrive" data-show="0.34 0.46 0.66 0.78">Buddha Air</p>
+          <img id="ship" src={resolve(url('/photos/aircraft_front.webp'))} width={1344} height={756} alt="" />
           <section className="stop" data-in="cabin" data-show="0.26 0.36 0.70 0.79" aria-labelledby="ca-h">
             <h2 id="ca-h">Sit on the {r.side}.</h2>
             <p>{`${r.a.name} to ${r.b.name} flies ${r.compass}, which keeps the Himalaya on your ${r.side} ${Math.abs(((r.bearing + 90) % 180) - 90) < 45 ? 'most of the way' : 'the whole way'}.`}</p>

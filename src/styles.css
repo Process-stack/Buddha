@@ -58,8 +58,9 @@ header::after{content:"";position:absolute;inset:auto 0 0;height:1px;background:
 @media (min-aspect-ratio:4/5) and (max-height:620px){#hero .since{display:none}#hero h1{font-size:clamp(2.6rem,13vh,5rem)}#hero .lead{margin-top:.8rem}#hero .acts{margin-top:1rem}}
 
 /* the journey: empty stretches of page that move the camera */
-#sky-run{height:210vh}#arrive{height:270vh;scroll-margin-top:-140vh}#cabin{height:380vh;scroll-margin-top:-160vh}#everest{height:470vh;scroll-margin-top:-45vh}#aircraft{height:270vh;scroll-margin-top:-40vh;cursor:grab;touch-action:pan-y;user-select:none}#seat{height:330vh;scroll-margin-top:-60vh;cursor:grab;touch-action:pan-y;user-select:none}#aircraft.drag,#seat.drag{cursor:grabbing}#takeoff{height:360vh;scroll-margin-top:-190vh}
+#sky-run{height:210vh}#arrive{height:270vh;scroll-margin-top:-140vh}#cabin{height:380vh;scroll-margin-top:-160vh}#everest{height:470vh;scroll-margin-top:-45vh}#aircraft{height:270vh;scroll-margin-top:-40vh}#seat{height:330vh;scroll-margin-top:-60vh;cursor:grab;touch-action:pan-y;user-select:none}#seat.drag{cursor:grabbing}#takeoff{height:360vh;scroll-margin-top:-190vh}
 #plate{position:fixed;inset:0;z-index:1;opacity:0;visibility:hidden;overflow:hidden;pointer-events:none}#plate img{display:block;width:100%;height:100%;object-fit:cover;will-change:transform}
+#ship{position:absolute;left:0;top:0;width:1344px;height:756px;max-width:none;transform-origin:636px 446px;visibility:hidden}.no3d #ship{display:none}
 #veil{position:fixed;inset:0;z-index:1;opacity:0;pointer-events:none}
 .stops{position:fixed;inset:0;z-index:2;pointer-events:none;overflow:hidden}
 .stops [data-show]{visibility:hidden;opacity:0}
@@ -70,7 +71,7 @@ header::after{content:"";position:absolute;inset:auto 0 0;height:1px;background:
 .stop a,.stop button,.stop select,.stop input,.stop label{pointer-events:auto}
 .stop .finder{margin-top:22px;width:max-content;max-width:100%}
 .cue{position:absolute;left:0;right:0;bottom:6vh;text-align:center;font-weight:550;text-shadow:0 0 18px rgba(20,34,80,.8)}
-.wordmark{position:absolute;left:0;right:0;top:70%;translate:0 -50%;text-align:center;white-space:nowrap;font-weight:600;font-size:14.5vw;letter-spacing:-.07em;line-height:1;color:transparent;background:linear-gradient(176deg,#fff 24%,#c9d6ec 46%,#8ea3c9 54%,#f6f9ff 66%,#d6e0f2);background-clip:text;-webkit-background-clip:text;filter:drop-shadow(0 .04em .10em rgba(12,22,58,.45))}
+.wordmark{position:absolute;left:0;right:0;top:25%;translate:0 -50%;text-align:center;white-space:nowrap;font-weight:600;font-size:14.5vw;letter-spacing:-.07em;line-height:1;color:transparent;background:linear-gradient(176deg,#fff 24%,#c9d6ec 46%,#8ea3c9 54%,#f6f9ff 66%,#d6e0f2);background-clip:text;-webkit-background-clip:text;filter:drop-shadow(0 .04em .10em rgba(12,22,58,.45))}
 #progress{position:fixed;right:clamp(10px,1.3vw,22px);top:50%;translate:0 -50%;width:2px;height:120px;background:rgba(255,255,255,.35);z-index:19}
 #progress i{display:block;width:100%;height:100%;background:#fff;transform-origin:top;transform:scaleY(0)}
 .light #progress{background:rgba(19,34,77,.2)}.light #progress i{background:var(--ink)}
