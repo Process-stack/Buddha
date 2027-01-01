@@ -12,14 +12,14 @@ export function Nav() {
   useEffect(() => { const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false); addEventListener('keydown', esc); return () => removeEventListener('keydown', esc); }, []);
   return (
     <header className="fixed inset-x-0 top-0 z-20 text-white transition-colors">
-      <div className="relative mx-auto flex max-w-7xl items-center justify-between px-6 py-5 md:px-8 md:py-6">
+      <div className="relative mx-auto flex max-w-7xl items-center justify-between px-6 py-5 lg:px-8 lg:py-6">
         <a href="#top" className="text-2xl font-semibold tracking-tight whitespace-nowrap">Buddha Air <span className="ml-1 text-sm font-medium tracking-normal opacity-75">concept design</span></a>
-        <nav aria-label="Main" className="hidden items-center gap-8 md:flex">
+        <nav aria-label="Main" className="hidden items-center gap-8 lg:flex">
           {LINKS.map(([n, h]) => <a key={h} href={h} className="font-medium transition-colors hover:opacity-70">{n}</a>)}
         </nav>
-        <button type="button" className="-mr-2 p-2 md:hidden" aria-expanded={open} aria-controls="menu" aria-label={open ? 'Close menu' : 'Open menu'} onClick={() => setOpen(!open)}>{open ? <X size={26} /> : <Menu size={26} />}</button>
+        <button type="button" className="-mr-2 p-2 lg:hidden" aria-expanded={open} aria-controls="menu" aria-label={open ? 'Close menu' : 'Open menu'} onClick={() => setOpen(!open)}>{open ? <X size={26} /> : <Menu size={26} />}</button>
         {open && (
-          <nav id="menu" aria-label="Main" className="absolute inset-x-4 top-full rounded-2xl bg-white/95 p-3 text-gray-900 shadow-xl backdrop-blur md:hidden">
+          <nav id="menu" aria-label="Main" className="absolute inset-x-4 top-full rounded-2xl bg-white/95 p-3 text-gray-900 shadow-xl backdrop-blur lg:hidden">
             {LINKS.map(([n, h]) => <a key={h} href={h} onClick={() => setOpen(false)} className="block rounded-lg px-4 py-3 text-lg font-medium transition-colors hover:bg-gray-100">{n}</a>)}
           </nav>
         )}

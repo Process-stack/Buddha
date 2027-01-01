@@ -38,6 +38,7 @@ header #menu{text-shadow:none}
 
 /* the journey: empty stretches of page that move the camera */
 #sky-run{height:210vh}#arrive{height:270vh;scroll-margin-top:-140vh}#cabin{height:380vh;scroll-margin-top:-160vh}#everest{height:470vh;scroll-margin-top:-45vh}#aircraft{height:270vh;scroll-margin-top:-40vh;cursor:grab;touch-action:pan-y;user-select:none}#aircraft.drag{cursor:grabbing}#takeoff{height:360vh;scroll-margin-top:-190vh}
+#plate{position:fixed;inset:0;z-index:1;opacity:0;visibility:hidden;overflow:hidden;pointer-events:none}#plate img{display:block;width:100%;height:100%;object-fit:cover;will-change:transform}
 #veil{position:fixed;inset:0;z-index:1;opacity:0;pointer-events:none}
 .stops{position:fixed;inset:0;z-index:2;pointer-events:none;overflow:hidden}
 .stops [data-show]{visibility:hidden;opacity:0}

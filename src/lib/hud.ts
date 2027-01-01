@@ -13,7 +13,7 @@ type Place = 'sky' | 'arrive' | 'cabin' | 'everest' | 'aircraft' | 'takeoff';
 
 export class Hud {
   private peaks: Mark[]; private pins: { el: HTMLElement; pos: THREE.Vector3 }[]; private v = new THREE.Vector3(); private now = '';
-  private e = { head: $('header'), big: $('#passing'), stage: $('#shade'), list: $('#peaks'), veil: $('#veil'), bar: $('#progress i') };
+  private e = { head: $('header'), big: $('#passing'), stage: $('#shade'), list: $('#peaks'), veil: $('#veil'), plate: $('#plate'), pic: $('#plate img'), bar: $('#progress i') };
   private stops = [...document.querySelectorAll<HTMLElement>('[data-show]')].map((el) => ({ el, k: el.dataset.show!.split(' ').map(Number), c: el.dataset.in as Place }));
   constructor(private d: Director, w: World) {
     this.peaks = PEAKS.map((p) => { const [lo, la, h] = w.summit(p.lon, p.lat), el = document.createElement('div'); el.className = 'peak' + (p.top ? ' top' : ''); el.innerHTML = `<b>${p.name}</b><span>${p.m} m</span>`; this.e.list.append(el); return { ...p, el, pos: new THREE.Vector3(wx(lo), h, wz(la)), a: 0 }; });
@@ -27,6 +27,7 @@ export class Hud {
     this.e.head.classList.toggle('on-white', end); b.toggle('light', end || map || hero);
     const at: Record<Place, [number, number]> = { sky: [L.sky, L.arrive], arrive: [L.arrive, L.cabin], cabin: [L.cabin, L.everest], everest: [L.everest, L.aircraft - H], aircraft: [L.aircraft - H, L.takeoff - H * 0.5], takeoff: [L.takeoff - H * 0.5, L.routes - H * 0.7] };
     let dark = 0; for (const { el, k, c } of this.stops) { const q = (y - at[c][0]) / (at[c][1] - at[c][0]), a = span(q, k[0], k[1]) * (1 - span(q, k[2], k[3])); el.style.opacity = a.toFixed(3); el.style.visibility = a > 0.01 ? 'visible' : 'hidden'; if (el.classList.contains('stop')) dark = Math.max(dark, a); }
+    const [pa, push] = this.d.plate; this.e.plate.style.opacity = pa.toFixed(3); this.e.plate.style.visibility = pa > 0.002 ? 'visible' : 'hidden'; this.e.pic.style.transform = `scale(${(1 + push * 0.09).toFixed(4)})`;
     this.shade = dark; const [r, g, bl, a] = veil; this.e.veil.style.cssText = `background:rgb(${r},${g},${bl});opacity:${(scrollY > L.end ? 0 : a).toFixed(3)}`; this.e.bar.style.transform = `scaleY(${clamp(y / Math.max(1, L.end - H)).toFixed(4)})`;
   }
   private shade = 0;

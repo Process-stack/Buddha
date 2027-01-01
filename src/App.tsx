@@ -1,6 +1,7 @@
 import { Component, Suspense, lazy, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AIRPORTS, WORDS, directFrom, nice } from './data/flights';
 import { Hero, Nav } from './Hero';
+import { resolve, url } from './lib/assets';
 import { craft, getRoute, goTo, setRoute, subscribe, type Part } from './lib/store';
 
 const BuddhaScene = lazy(() => import('./scene/BuddhaScene'));
@@ -84,6 +85,7 @@ export default function App() {
       <div className="backdrop"><Guard><Suspense fallback={null}><BuddhaScene /></Suspense></Guard></div>
       <p className="sr" aria-live="polite">{`${r.a.name} to ${r.b.name}, ${nice(r.f.minutes)}. Sit on the ${r.side}.`}</p>
       <Nav />
+      <picture id="plate" aria-hidden="true"><source media="(max-aspect-ratio: 1/1)" srcSet={resolve(url('/sky/golden_tall.webp'))} /><img src={resolve(url('/sky/golden.webp'))} alt="" /></picture>
       <div id="veil" aria-hidden="true" />
       <div id="progress" aria-hidden="true"><i /></div>
       <main id="top">
@@ -92,7 +94,7 @@ export default function App() {
         {/* The words sit still over the picture; the empty sections below give the camera its distance. */}
         <div className="stops">
           <div id="shade" aria-hidden="true" />
-          <p className="cue" data-in="sky" data-show="-1 -0.5 0.05 0.16">Scroll to come down through the clouds</p>
+          <p className="cue" data-in="sky" data-show="-1 -0.5 0.05 0.16">Scroll to start the flight</p>
           <p className="wordmark" aria-hidden="true" data-in="arrive" data-show="0.34 0.46 0.66 0.78">Buddha Air</p>
           <section className="stop" data-in="cabin" data-show="0.26 0.36 0.70 0.79" aria-labelledby="ca-h">
             <h2 id="ca-h">Sit on the {r.side}.</h2>

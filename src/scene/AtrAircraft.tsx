@@ -28,14 +28,14 @@ const DISC = {
     void main(){
       float r=length(p)/1.985, a=atan(p.y,p.x);
       // six soft lobes: what a shutter sees of a six-blade propeller
-      float lobes=pow(.5+.5*cos(a*6.+uSpin),2.2);
+      float lobes=pow(max(.5+.5*cos(a*6.+uSpin),0.),2.2);
       float body=smoothstep(.13,.24,r)*(1.-smoothstep(.985,1.,r));
       float tip=smoothstep(.925,.94,r)*(1.-smoothstep(.985,1.,r));
       float face=abs(dot(normalize(n),normalize(v)));
       float al=body*(.14+.32*lobes*(1.-.35*r))*mix(1.5,.85,face)+tip*.05;
       vec3 c=mix(vec3(.022,.023,.027),vec3(.55,.36,.05),tip*.4);
       // sun catching the blades as two faint wedges
-      float g=pow(abs(dot(normalize(vec3(0.,p)),normalize(vec3(0.,uSun.yz)))),26.)*uGlint;
+      float g=pow(abs(dot(normalize(vec3(1e-5,p)),normalize(vec3(0.,uSun.yz)))),26.)*uGlint;
       gl_FragColor=vec4(c+uSunCol*g*.16*body,clamp(al+g*.10*body,0.,1.)*uOn);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -44,7 +44,8 @@ const DISC = {
 const CONE = {
   vertexShader: 'varying float k; varying vec3 n, v; void main(){ k=uv.y; vec4 w=modelMatrix*vec4(position,1.); n=normalize(mat3(modelMatrix)*normal); v=normalize(cameraPosition-w.xyz); gl_Position=projectionMatrix*viewMatrix*w; }',
   fragmentShader: `varying float k; varying vec3 n, v; uniform float uOn; uniform vec3 uCol;
-    void main(){ float edge=pow(abs(dot(normalize(n),normalize(v))),1.7); float fall=pow(k,2.4); gl_FragColor=vec4(uCol*edge*fall*uOn,1.); }`,
+    void main(){ float edge=pow(abs(dot(normalize(n),normalize(v))),1.7); float fall=pow(clamp(k,0.,1.),2.4); // edge samples can land just outside 0 to 1, and a power of a negative is not a number
+      gl_FragColor=vec4(uCol*edge*fall*uOn,1.); }`,
 };
 
 /** The ATR 72-600 baked from Blender. Its own scene is in metres: nose +x, right wing +z. */

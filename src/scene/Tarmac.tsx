@@ -14,7 +14,7 @@ export function Tarmac() {
   const material = useMemo(() => {
     for (const t of [map, normalMap, roughnessMap]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 16; t.needsUpdate = true; }
     map.colorSpace = THREE.SRGBColorSpace;
-    const m = new THREE.MeshStandardMaterial({ map, normalMap, roughnessMap, metalness: 0, transparent: true, normalScale: new THREE.Vector2(0.9, 0.9), envMapIntensity: 0.6 }); contact.uContact.value = soft;
+    const m = new THREE.MeshStandardMaterial({ map, normalMap, roughnessMap, metalness: 0, transparent: true, normalScale: new THREE.Vector2(0.9, 0.9), envMapIntensity: 0.85 }); contact.uContact.value = soft;
     m.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, contact);
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vG;').replace('#include <uv_vertex>', '#include <uv_vertex>\nvG = position.xz;');
@@ -28,6 +28,9 @@ export function Tarmac() {
         float macro=vn(vG*.045)*.6+vn(vG*.17+9.)*.4;
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.125,.123,.118),smoothstep(.03,.14,px)); // no tiling pattern from the air
         diffuseColor.rgb*=mix(.74,1.12,macro);
+        // after rain: dark slate, with shallow water standing in the low spots
+        float low=vn(vG*.085+3.)*.55+vn(vG*.23+11.)*.3+vn(vG*.9)*.15, wet=smoothstep(.34,.78,low)*(1.-smoothstep(60.,240.,R)*.5);
+        diffuseColor.rgb*=mix(vec3(.50,.53,.62),vec3(.26,.28,.35),wet);
         // taxi line: yellow on a worn dark edge
         float bend=vG.y;
         float wear=smoothstep(.25,.6,vn(vG*2.3)*.6+vn(vG*9.)*.4);
@@ -56,9 +59,10 @@ export function Tarmac() {
         .replace('#include <aomap_fragment>', `
         vec2 cq=vG-uAt; float cc=cos(uYaw),cs=sin(uYaw); cq=vec2(cc*cq.x-cs*cq.y,cs*cq.x+cc*cq.y); vec2 cu=vec2((cq.x+1.)/44.+.5,.5-cq.y/36.);
         float sky=all(greaterThan(cu,vec2(0.)))&&all(lessThan(cu,vec2(1.)))?texture2D(uContact,cu).r:1.; sky=mix(1.,sky*sky,uOn);
-        reflectedLight.indirectDiffuse*=sky; reflectedLight.indirectSpecular*=sky; reflectedLight.directDiffuse*=mix(1.,sky,.45);`)
-        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor*mix(.82,1.08,macro),1.,edge);')
-        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal=normalize(mix(normal,nonPerturbedNormal,smoothstep(20.,120.,R)));');
+        reflectedLight.indirectDiffuse*=sky; reflectedLight.indirectSpecular*=sky*mix(vec3(1.36,.96,.94),vec3(1.),edge); // the low sun in the wet ground
+        reflectedLight.directDiffuse*=mix(1.,sky,.45);`)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=mix(mix(roughnessFactor*mix(.66,.84,macro),.30,wet*.85),1.,edge);')
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal=normalize(mix(normal,nonPerturbedNormal,max(wet*.55,smoothstep(20.,120.,R))));');
     };
     return m;
   }, [map, normalMap, roughnessMap, soft]);

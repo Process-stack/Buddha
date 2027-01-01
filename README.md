@@ -28,6 +28,7 @@ Add `?q=low` or `?q=high` to the address to force the light or full version. Pho
 | Propellers, lamps, landing gear | `src/scene/AtrAircraft.tsx` |
 | Mountains and sky | `src/scene/HimalayaTerrain.tsx`, `src/scene/world.ts` |
 | Blender views of Everest, projected onto the live terrain | `src/scene/views.ts`, pictures in `public/views` |
+| Golden-hour join between clouds and airport | `#plate` in `src/App.tsx`, pictures in `public/sky`, retaken with `scripts/sky_plate.py` |
 | Volume clouds | `src/scene/clouds.ts` |
 | Cabin | `src/scene/Cabin.tsx` |
 | Apron and runway | `src/scene/Tarmac.tsx` |

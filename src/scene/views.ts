@@ -54,7 +54,8 @@ export class Views {
   /** near: how much of the Everest flight is on screen, 0 to 1. Pictures ahead of the camera load before they are needed. */
   update(gl: THREE.WebGLRenderer, w: World, eye: THREE.Vector3, on: boolean, soon: boolean, dt: number, still: boolean) {
     const V = this.U.uV.value, e = this.eyes, n = STOPS.length - 1; this.frame++;
-    if (!on) { V.set(0, 0, 0, 0); if (soon) { this.get('00'); this.get('01'); } else if (this.slots.size) this.trim(0); return; }
+    if (!on) { V.set(0, 0, 0, 0); this.U.vA.value = this.U.vB.value = this.U.vR.value = this.blank; // let go of pictures before they are released
+      if (soon) { this.get('00'); this.get('01'); } else if (this.slots.size) this.trim(0); return; }
     let i = 0; while (i < n - 1 && eye.x > e[i + 1].x) i++; const f = clamp((eye.x - e[i].x) / (e[i + 1].x - e[i].x)), id = (k: number) => String(STOPS[k].id).padStart(2, '0');
     const step = (s: Slot) => { s.t = s.tex ? (still ? 1 : damp(s.t, 1.02, 5, dt)) : 0; return Math.min(1, s.t); }, A = this.get(id(i)), B = this.get(id(i + 1)); if (i + 2 <= n) this.get(id(i + 2)); if (i > 0) this.get(id(i - 1));
     // swap rather than redraw when the camera moves on by one
