@@ -88,7 +88,8 @@ export class Director {
     o.T.copy(o.P); o.T.x += lerp(-way * 0.0010, way * WIN_IN * 0.001, ease(span(v, 0.56, 0.86))); o.T.y += lerp(0.0004, 0.00028, into); o.T.z += lerp(0, 0.00144, into);
     const rest = 0.049 * this.tall() * (n ? 0.86 : 1); o.D = Math.exp(lerp(lerp(Math.log(rest * 1.28), Math.log(rest), near), Math.log(0.00062), into)); o.fov = lerp(27, 40, into);
     o.az = lerp(lerp(0.34 * way, 0.50 * way, near) + 0.10 * way * span(v, 0.44, 0.62), 0, into); o.el = lerp(lerp(0.030, 0.012, near), 0, into); o.sy = lerp(n ? 0.05 : 0.03, 0, into) * near;
-    o.throttle = 0.03; o.gear = 1; o.landing = 0.8 * (1 - into); return this.orbit(o);
+    // engines running, so the propellers blur
+    o.throttle = 0.58; o.gear = 1; o.landing = 0.8 * (1 - into); return this.orbit(o);
   }
   /** Through the cabin and out at the window on the mountain side. By now the aircraft is flying past Everest. */
   private cabin(q: number): Shot {

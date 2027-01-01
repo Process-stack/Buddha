@@ -27,16 +27,17 @@ const DISC = {
   fragmentShader: `varying vec2 p; varying vec3 n, v; uniform float uSpin,uOn,uGlint; uniform vec3 uSun,uSunCol;
     void main(){
       float r=length(p)/1.985, a=atan(p.y,p.x);
-      // six soft lobes: what a shutter sees of a six-blade propeller
-      float lobes=pow(max(.5+.5*cos(a*6.+uSpin),0.),2.2);
-      float body=smoothstep(.13,.24,r)*(1.-smoothstep(.985,1.,r));
-      float tip=smoothstep(.925,.94,r)*(1.-smoothstep(.985,1.,r));
+      // what a camera sees of six fast blades: each one a dark edge with its own smear trailing behind it
+      float f=fract((a+uSpin)*.95493+r*.10), smear=smoothstep(0.,.07,f)*(1.-smoothstep(.15,.66,f)); // .95493 = 6 / 2 pi
+      float body=smoothstep(.13,.22,r)*(1.-smoothstep(.975,1.,r)), root=1.-.12*smoothstep(.25,1.,r);
+      float tip=smoothstep(.915,.935,r)*(1.-smoothstep(.985,1.,r));
       float face=abs(dot(normalize(n),normalize(v)));
-      float al=body*(.14+.32*lobes*(1.-.35*r))*mix(1.5,.85,face)+tip*.05;
-      vec3 c=mix(vec3(.022,.023,.027),vec3(.55,.36,.05),tip*.4);
+      // seen nearly edge-on the blades overlap and the disc closes up
+      float al=body*(.40+.66*smear)*root*mix(1.15,1.,face);
+      vec3 c=mix(vec3(.012,.013,.016),vec3(.34,.23,.02),tip*(.08+.50*smear));
       // sun catching the blades as two faint wedges
       float g=pow(abs(dot(normalize(vec3(1e-5,p)),normalize(vec3(0.,uSun.yz)))),26.)*uGlint;
-      gl_FragColor=vec4(c+uSunCol*g*.16*body,clamp(al+g*.10*body,0.,1.)*uOn);
+      gl_FragColor=vec4(c+uSunCol*g*.05*body,clamp(al,0.,.95)*uOn);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`,

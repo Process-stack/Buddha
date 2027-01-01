@@ -60,7 +60,7 @@ To use another ATR mesh, import it, name the moving parts as listed in `HERO` in
 ## Before you show it
 
 - Flight times are from the Civil Aviation Authority of Nepal schedule for 15 April to 30 June 2026. Update them.
-- The livery is a simplified stand-in. The official logo is not used.
+- The paint follows the real fleet's colours and sweep. The dove emblem is Buddha Air's logo and is not used: plain yellow and white bands stand in for it on the tail and engines.
 - Keep the credit lines in the footer. The elevation data licence requires them.
 
 ## Sources

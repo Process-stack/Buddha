@@ -42,8 +42,8 @@ export function Hero({ route }: { route: Route }) {
       <video ref={video} className="absolute inset-0 h-full w-full object-cover object-[60%_100%] md:object-bottom" src={resolve(url('/video/hero.mp4'))} poster={resolve(url('/video/hero.webp'))} autoPlay={!still} muted loop playsInline preload="auto" aria-hidden="true" />
       <div className="relative flex h-full flex-col">
         <div className="flex flex-1 items-center justify-center px-6">
-          <div ref={copy} className="-mt-72 md:-mt-80 [@media(max-height:860px)]:-mt-56">
-            <p className="mb-4 text-sm font-semibold tracking-wider text-gray-600 uppercase">Flying Nepal since 1997</p>
+          <div ref={copy} className="-mt-72 md:-mt-80 [@media(max-height:860px)]:-mt-56 [@media(max-height:720px)]:-mt-48">
+            <p className="mb-4 text-sm font-semibold tracking-wider text-gray-600 uppercase [@media(max-height:720px)]:hidden">Flying Nepal since 1997</p>
             <h1 id="hero-h" className="text-6xl leading-none font-normal tracking-tighter md:text-7xl lg:text-8xl">
               <span className="block text-gray-500">Mountains.</span>
               <span className="-mt-3 block text-[#202A36]">Included.</span>

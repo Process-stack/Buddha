@@ -14,7 +14,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageFilter
 HERE = os.path.dirname(os.path.abspath(__file__)); TEX = os.path.join(HERE, 'textures'); os.makedirs(TEX, exist_ok=True)
 RES = int(os.environ.get('ATR_TEX', 8192)); LEN, X0 = 27.17, 12.2
 X = lambda s: X0 - s
-WHITE, BLUE, GOLD = (240, 242, 244), (20, 44, 112), (238, 158, 24)
+WHITE, BLUE, GOLD = (240, 241, 240), (12, 36, 128), (252, 200, 8)   # measured from a photo of the real fleet in evening sun
 random.seed(4)
 
 # ---------------------------------------------------------------- profile
@@ -110,15 +110,32 @@ def stroke(col, a=.8): return tuple(int(c * a) for c in col)
 
 # ---------------------------------------------------------------- FUSELAGE
 HB = 4.5
-edge = lambda y: 18.1 + 3.5 * max(0, (y + 1.4) / 2.8) ** 1.35
+def curve(pts, n=14):
+    """Smooth line through (station, height) points."""
+    q = [pts[0]] + list(pts) + [pts[-1]]; out = []
+    for i in range(1, len(q) - 2):
+        a, b, c, d = (np.array(v, float) for v in q[i - 1:i + 3])
+        for k in range(n): t = k / n; out.append(tuple(.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t ** 3)))
+    return out + [tuple(pts[-1])]
+# The paint, as lines on the side of the aircraft. Blue climbs behind the flight deck, runs along the belly and rises to the tail, edged in yellow.
+RIBBON = curve([(4.6, 1.5), (4.1, 1.25), (3.5, .95), (3.14, .52), (3.0, .08), (2.86, -.36), (2.74, -.76), (2.86, -1.12), (3.5, -1.5)])      # front of the blue
+LEAD = curve([(3.14, .52), (2.93, .10), (2.66, -.36), (2.42, -.80), (2.48, -1.12), (2.95, -1.5)])                                         # yellow ahead of it, thinning to a point
+SWEEP = curve([(5.75, 1.5), (5.2, 1.22), (4.12, .72), (3.78, .16), (3.92, -.36), (4.9, -.80), (7.8, -.85), (10.4, -.66), (13.1, -.26), (14.8, .08), (16.1, .42), (18.4, 1.04), (21.0, 1.5)])
+CABIN = curve([(5.85, 1.5), (5.32, 1.22), (4.28, .72), (3.94, .16), (4.08, -.30), (5.0, -.69), (7.8, -.74), (10.4, -.52), (13.1, -.07), (14.8, .33), (16.1, .78), (17.3, 1.14), (18.7, 1.5)])
+REAR = curve([(18.5, -1.5), (19.4, -1.25), (20.9, -.72), (22.4, -.10), (24.2, .72), (25.7, 1.5)]); CONE = curve([(19.9, -1.5), (20.6, -1.1), (22.4, -.46), (24.6, .46), (26.5, 1.5)])
+def flag(p, at, h):
+    """The flag of Nepal: crimson, blue border, moon and sun."""
+    k = h / 1.22; F = lambda x, y: at(x * k, y * k); big = [(0, 0), (.92, 0), (.30, .60), (.92, .60), (0, 1.22)]; small = [(.055, .05), (.79, .05), (.19, .65), (.75, .65), (.055, 1.12)]
+    p.poly([F(*q) for q in big], (0, 56, 147)); p.poly([F(*q) for q in small], (220, 20, 60)); C = lambda x, y, r, c, n=24: p.poly([F(x + r * math.cos(t), y + r * math.sin(t)) for t in np.linspace(0, 2 * math.pi, n)], c)
+    C(.24, .30, .115, (250, 250, 250)); C(.24, .80, .105, (250, 250, 250)); C(.24, .835, .10, (220, 20, 60))
 def paint_body(side):
     def f(p):
         # island u = station, v = angle from belly / 180 deg
         P = lambda s, y: (s / LEN * p.W, (ang(s, y, 1) / math.pi) * HB)
         A = lambda s, d: (s / LEN * p.W, (1 - d / 180) * HB)  # degrees down from the crown
-        ys = np.linspace(-1.38, 1.4, 60)
-        def band(off, col): p.poly([P(edge(y) + off, y) for y in ys] + [(p.W, HB), (p.W, 0)] + [((18.1 + off) / LEN * p.W, 0)], col)
-        band(-.62, GOLD); band(-.30, WHITE); band(-.14, BLUE)
+        fill = lambda a, b, col: p.poly([P(*q) for q in a] + [P(*q) for q in b[::-1]], col)
+        fill(RIBBON, REAR[::-1], BLUE); fill(RIBBON[39:], LEAD, GOLD); fill(SWEEP[:1], SWEEP, GOLD); p.poly([P(*q) for q in SWEEP], GOLD); p.poly([P(*q) for q in CABIN], WHITE)
+        fill(REAR, CONE, GOLD); p.poly([P(*q) for q in CONE] + [(p.W, HB), (p.W, 0)], WHITE)
         # skins, laps and rivets
         for s in [1.02, 2.98, 4.75, 6.3, 7.9, 9.5, 11.0, 12.6, 14.2, 15.8, 17.4, 19.0, 20.3, 21.6, 22.9, 24.2, 25.4]:
             p.line([A(s, d) for d in range(0, 181, 4)], .007); p.rivets(A(s - .03, 4), A(s - .03, 176)); p.rivets(A(s + .03, 4), A(s + .03, 176))
@@ -130,18 +147,16 @@ def paint_body(side):
                     q = math.radians(a0 + 90 * i / n); out.append(P(s + sx * (w / 2 - r) + r * math.cos(q), y + sy * (h / 2 - r) + r * math.sin(q)))
             return out
         for i in range(NWIN):
-            s = WIN(i); dark = s > edge(.28) - .1
-            p.poly(rr(s, .28, .37, .50, .15), stroke(BLUE, .9) if dark else (222, 225, 230), 118); p.poly(rr(s, .28, .30, .43, .13), (30, 32, 36), 60)
+            s = WIN(i)
+            p.poly(rr(s, .28, .37, .50, .15), (214, 219, 226), 118); p.poly(rr(s, .28, .30, .43, .13), (30, 32, 36), 60)
         def door(s, y, w, h, handle=1):
-            o = rr(s, y, w, h, .11); q = o + o[:1]; dark = s > 19; p.line(q, .016, 40, stroke(BLUE, .55) if dark else (150, 154, 162)); p.line([(a, b) for a, b in rr(s, y, w - .07, h - .07, .09)] , .004, 100)
+            o = rr(s, y, w, h, .11); q = o + o[:1]; dark = s > 19; p.line(q, .034 if dark else .016, 40, (236, 238, 240) if dark else (150, 154, 162)); p.line([(a, b) for a, b in rr(s, y, w - .07, h - .07, .09)] , .004, 100)
             c = P(s - w * .28, y + .05); p.poly([(c[0] - .09, c[1] - .03), (c[0] + .09, c[1] - .03), (c[0] + .09, c[1] + .03), (c[0] - .09, c[1] + .03)], (120, 124, 130), 70)
         if side < 0: door(3.74, 0, 1.27, 1.55); door(20.86, 0, .75, 1.72)
         else: door(3.78, .12, .56, 1.05); door(20.86, .1, .66, 1.27)
         for (s, y, w, h) in ((6.1, -.98, .5, .3), (9.4, -1.02, .4, .28), (16.9, -.95, .62, .36), (5.0, -.9, .22, .22)): q = rr(s, y, w, h, .03); p.line(q + q[:1], .007, 60)
         # flight deck surround
         for q in GLASS: p.poly([(s / LEN * p.W, (1 - d / 180) * HB) for s, d in grow(q, .055)], (44, 46, 52), 90)
-        # anti-glare panel ahead of the windscreen
-        p.poly([A(.75, 0), A(1.62, 0), A(1.62, 30), A(.9, 22)], (52, 55, 62))
         # titles
         def text(t, s0, y0, size, col, font=TITLE):
             f = ImageFont.truetype(font, 400); x0, y0_, x1, y1 = f.getbbox(t); im = Image.new('L', (x1 + 20, 560), 0); ImageDraw.Draw(im).text((0, 60), t, 255, font=f)
@@ -150,8 +165,9 @@ def paint_body(side):
             im = im if side < 0 else im.transpose(Image.FLIP_LEFT_RIGHT)
             a = P(s0, y0); wpx = round(Wm * p.k); hpx = round(Hm * p.k); im = im.resize((wpx, hpx), Image.LANCZOS)
             x, yb = p.px(a); left = x if side < 0 else x - wpx; p.img.paste(Image.new('RGB', im.size, col), (round(left), round(yb - asc * m * p.k)), im)
-        text('Buddha Air', 4.62 if side < 0 else 8.02, .76, .68, BLUE)
-        text('9N-AOS', 17.95 if side < 0 else 19.9, .74, .25, (70, 78, 100))
+        text('Buddha Air', 16.3 if side < 0 else 19.8, -.44, .56, (246, 247, 248))
+        text('9N-AMF', 21.38 if side < 0 else 22.98, .28, .34, (246, 247, 248))
+        flag(p, lambda x, y: P(2.52 + x if side < 0 else 2.52 + .26 - x, .02 + y), .40)
     f.us = [s / LEN for s in STATIONS]; return f
 TITLE = os.path.join(HERE, 'data', 'AnekLatin-ExpandedBold.ttf')
 STATIONS = [4.1 * (i / 46) ** 1.9 for i in range(47)] + [4.1 + 14.1 * i / 26 for i in range(1, 27)] + [18.2 + (LEN - 18.2) * i / 40 for i in range(1, 41)]
@@ -243,14 +259,17 @@ def paint_fin(p):
     paint_wing((.96,), 0, .66)(p); W, H = p.W, p.H
     p.c.rectangle([p.px((0, H)), p.px((W, 0))], fill=BLUE)
     p.line([(0, .66 * H), (W, .66 * H)], .02, None, stroke(BLUE, .5))
-    n = 40; a = [(W * (.24 + .52 * i / n), H * i / n) for i in range(n + 1)]; b = [(W * (.24 + .52 * i / n) + .42 * (1 - .55 * i / n), H * i / n) for i in range(n + 1)]
-    p.poly(a + b[::-1], GOLD)
+    def ribbon(lo, hi, c0, c1, w0, w1, col):  # along the fin, c0..c1 across the chord, widest low down
+        t = np.linspace(0, 1, 40); mid = [(W * (lo + (hi - lo) * q), H * (c0 + (c1 - c0) * (1 - (1 - q) ** 1.7))) for q in t]; wd = [w0 * (1 - q) ** .8 + w1 for q in t]
+        p.poly([(x, y - a) for (x, y), a in zip(mid, wd)] + [(x, y + a) for (x, y), a in reversed(list(zip(mid, wd)))], col)
+    ribbon(-.02, .96, .66, .17, .30, .012, GOLD); ribbon(-.02, .90, .93, .33, .15, .010, WHITE)
 FIN = [(1.0, 21.3, 0, 4.75, .09), (1.75, 21.95, 0, 4.25, .1), (2.6, 22.7, 0, 3.65, .11), (3.4, 23.2, 0, 3.22, .11), (4.2, 23.69, 0, 2.82, .11), (4.95, 24.15, 0, 2.45, .11)]
 lifting('Tail', FIN, (), .66, vertical=True, base=BLUE, paint=paint_fin)
 for d in (1, -1):  # dorsal fillet
     P = []
     for k in np.linspace(0, 1, 22): s, top, w = 17.4 + 5.6 * k, 1.385 + 1.2 * k ** 2.1, .03 + .13 * k; P.append([(X(s), 1.2 + (top - 1.2) * math.sin(q), d * w * math.cos(q) ** .7 if math.cos(q) > 0 else 0) for q in np.linspace(0, math.pi / 2, 9)])
-    sheet('Tail', P, base=BLUE, close=(X(20.5), 1.2, 0))
+    def dorsal(p): p.poly([(0, 0), (p.W * .24, 0), (p.W * .30, p.H), (0, p.H)], WHITE); p.poly([(p.W * .24, 0), (p.W * .62, 0), (p.W * .70, p.H), (p.W * .30, p.H)], GOLD)
+    sheet('Tail', P, base=BLUE, paint=dorsal, close=(X(20.5), 1.2, 0))
 ball('Tail', (X(25.35), 5.0, 0), (1.42, .18, .17), 20, 18, base=BLUE)
 
 # ---------------------------------------------------------------- NACELLES
@@ -259,6 +278,7 @@ NW = pchip(NS, [.33, .39, .45, .51, .53, .53, .50, .42, .25, .06]); NT = pchip(N
 HY = 1.02
 def paint_nac(p):
     W, H = p.W, p.H
+    for a, b, c in ((.10, .17, GOLD), (.19, .22, WHITE)): p.poly([(W * (a + .05 * t * t), H * t) for t in np.linspace(0, 1, 20)] + [(W * (b + .05 * t * t), H * t) for t in np.linspace(1, 0, 20)], c)   # two bands round the cowling
     for u in (.09, .2, .34, .47, .62, .78): p.line([(u * W, 0), (u * W, H)], .008, 60); p.rivets((u * W + .025, 0), (u * W + .025, H))
     for v in (.3, .58): p.line([(.09 * W, v * H), (.78 * W, v * H)], .008, 60)
     for u in (.13, .25, .4, .55): 
@@ -272,10 +292,10 @@ for zc in (-4.05, 4.05):
             t, b, w = NT(q), NB(q), NW(q); c, h = (t + b) / 2, (t - b) / 2
             P.append([(X(q), HY + c - h * math.cos(a), zc + side * w * math.copysign(abs(math.sin(a)) ** .88, math.sin(a))) for a in np.linspace(0, math.pi, 25)])
         out = side * zc > 0
-        sheet('Nacelle', P, close=(X(11), HY, zc), paint=paint_nac, slotfn=(lambda u, v: 'Paint'))
+        sheet('Nacelle', P, close=(X(11), HY, zc), paint=paint_nac, base=BLUE, slotfn=(lambda u, v: 'Paint'))
     # face behind the spinner
     t, b, w = NT(8.6), NB(8.6), NW(8.6); ring = [(X(8.6), HY + (t + b) / 2 - (t - b) / 2 * math.cos(a), zc + w * math.copysign(abs(math.sin(a)) ** .88, math.sin(a))) for a in np.linspace(0, 2 * math.pi, 49)]
-    sheet('Nacelle', [ring, [(X(8.59), HY, zc)] * 49], close=(X(9), HY, zc))
+    sheet('Nacelle', [ring, [(X(8.59), HY, zc)] * 49], close=(X(9), HY, zc), base=BLUE)
     # chin intake: rolled lip and a dark throat
     cy, ry, rz = HY - .475, .135, .27; P = []
     for k in np.linspace(-1.6, 1.75, 15): r = .032; ox, rr = math.cos(k), math.sin(k); P.append([(X(8.60) + .02 + r * ox * 1.8, cy + (ry + r * rr) * math.cos(a), zc + (rz + r * rr) * math.copysign(abs(math.sin(a)) ** .8, math.sin(a))) for a in np.linspace(0, 2 * math.pi, 41)])
@@ -285,13 +305,13 @@ for zc in (-4.05, 4.05):
     # exhaust stub on the outboard shoulder
     d = math.copysign(1, zc); at = np.array([X(12.55), HY + .20, zc + d * .40]); ax = np.array([-.93, .10, d * .36])
     lathe('Nacelle', [(-.35, .15), (.0, .165), (.24, .17), (.26, .163), (.24, .15), (.02, .14), (.02, 0)], at, ax, 28, (1, 1.35), slot='Soot', base=(46, 42, 39))
-    ball('Nacelle', (X(12.45), HY + .16, zc + d * .36), (.62, .24, .19), 20, 14)
+    ball('Nacelle', (X(12.45), HY + .16, zc + d * .36), (.62, .24, .19), 20, 14, base=BLUE)
 
 # ---------------------------------------------------------------- GEAR FAIRINGS, LAMPS
 for d in (1, -1):
-    ball('Fuselage', (X(13.0), -1.10, d * 1.20), (2.75, .50, .68), 36, 28)
+    ball('Fuselage', (X(13.0), -1.10, d * 1.20), (2.75, .50, .68), 36, 28, base=BLUE)
     ball('Lamps', (X(10.56), -1.05, d * 1.32), (.05, .10, .10), 16, 8, slot='Lamp', base=(235, 238, 240))
-ball('Fuselage', (X(13.0), -1.24, 0), (3.4, .36, 1.22), 40, 24)
+ball('Fuselage', (X(13.0), -1.24, 0), (3.4, .36, 1.22), 40, 24, base=BLUE)
 
 # ---------------------------------------------------------------- PROPELLERS (origin at the hub)
 def blade(obj, a0, z0):
@@ -308,7 +328,7 @@ HUB = {}
 for name, zc in (('Prop_Left', -4.05), ('Prop_Right', 4.05)):
     HUB[name] = (X(8.42), HY, zc)
     for i in range(6): blade(name + '_Blades', i * math.pi / 3 + (.2 if zc > 0 else 0), 0)
-    lathe(name + '_Blades', [(.66, 0), (.655, .035), (.63, .085), (.57, .15), (.46, .215), (.32, .265), (.14, .298), (0, .305), (-.16, .305), (-.16, 0)], (0, 0, 0), (1, 0, 0), 48, slot='Paint', base=BLUE)
+    lathe(name + '_Blades', [(.66, 0), (.655, .035), (.63, .085), (.57, .15), (.46, .215), (.32, .265), (.14, .298), (0, .305), (-.16, .305), (-.16, 0)], (0, 0, 0), (1, 0, 0), 48, slot='Paint', base=(24, 25, 28))
     for i in range(6): a = i * math.pi / 3 + (.2 if zc > 0 else 0); rod(name + '_Blades', (0, .24 * math.cos(a), .24 * math.sin(a)), (0, .34 * math.cos(a), .34 * math.sin(a)), .085, .07, 16, slot='Rubber', base=(28, 28, 30))
 
 # ---------------------------------------------------------------- LANDING GEAR (origins at the leg pivots)
@@ -319,6 +339,12 @@ def wheel(obj, c, R, w):
     h = [(-.46, .57), (-.44, .52), (-.30, .47), (-.22, .30), (-.30, .20), (-.40, .14), (-.40, 0)]
     for sg in (1, -1): lathe(obj, [(sg * x * w * -1, r * R) for x, r in h], c, (0, 0, 1), 36, slot='Metal', base=(196, 198, 201))
     lathe(obj, [(-.4 * w, .5 * R), (.4 * w, .5 * R)], c, (0, 0, 1), 30, slot='Metal', base=(80, 82, 86))
+def plate(d):
+    def f(p):
+        t = ImageFont.truetype(TITLE, 200); im = Image.new('L', (520, 200), 0); ImageDraw.Draw(im).text((260, 100), 'AMF', 255, font=t, anchor='mm'); im = im.resize((round(.50 * p.k), round(.19 * p.k)), Image.LANCZOS).transpose(Image.FLIP_TOP_BOTTOM)
+        if d > 0: im = im.transpose(Image.FLIP_LEFT_RIGHT)
+        x, y = p.px((p.W / 2, p.H / 2)); p.img.paste(Image.new('RGB', im.size, (18, 20, 26)), (round(x - im.width / 2), round(y - im.height / 2)), im)
+    return f
 PIV = {'Gear_Front': (X(2.25), -1.12, 0), 'Gear_Left': (X(12.95), -1.18, -1.35), 'Gear_Right': (X(12.95), -1.18, 1.35)}
 def L(n, p): return tuple(np.asarray(p, float) - np.asarray(PIV[n]))
 n = 'Gear_Front'; ax = (X(2.13), GROUND + .225, 0)
@@ -327,7 +353,7 @@ rod(n, L(n, (ax[0], ax[1], -.2)), L(n, (ax[0], ax[1], .2)), .035, slot='Metal', 
 for a, b in (((X(2.27), -1.92, 0), (X(2.42), -2.06, 0)), ((X(2.42), -2.06, 0), (X(2.2), -2.24, 0))): rod(n, L(n, a), L(n, b), .022, n=8, slot='Metal', base=(190, 192, 196))
 for z in (-.155, .155): wheel(n, L(n, (ax[0], ax[1], z)), .225, .17)
 for z in (-.12, .12): lathe(n, [(-.05, 0), (-.05, .05), (0, .075), (.012, .07)], L(n, (X(2.02), -1.62, z)), (1, 0, 0), 20, slot='Paint', base=(60, 62, 66)); ball('Gear_Front', L(n, (X(2.005), -1.62, z)), (.015, .066, .066), 16, 8, slot='Lamp', base=(235, 238, 240))
-for d in (1, -1): P = [[(X(1.75 + .95 * u), -1.20 - .27 * v * (1 - .5 * max(0, abs(u - .5) * 2) ** 3), d * (.24 + .05 * v)) for v in np.linspace(0, 1, 3)] for u in np.linspace(0, 1, 13)]; sheet(n, [[L(n, q) for q in r] for r in P], flip=d > 0); sheet(n, [[L(n, (q[0], q[1], q[2] + d * .012)) for q in r] for r in P], flip=d < 0)
+for d in (1, -1): P = [[(X(1.75 + .95 * u), -1.20 - .27 * v * (1 - .5 * max(0, abs(u - .5) * 2) ** 3), d * (.24 + .05 * v)) for v in np.linspace(0, 1, 3)] for u in np.linspace(0, 1, 13)]; sheet(n, [[L(n, q) for q in r] for r in P], flip=d > 0); sheet(n, [[L(n, (q[0], q[1], q[2] + d * .012)) for q in r] for r in P], flip=d < 0, paint=plate(d))
 for n, d in (('Gear_Left', -1), ('Gear_Right', 1)):
     ax = np.array([X(12.98), GROUND + .43, d * 2.05]); kn = np.array([X(12.62), -1.62, d * 1.78])
     rod(n, L(n, (X(12.62), -1.05, d * 1.42)), L(n, kn), .105, .095, 22, slot='Paint', base=(214, 217, 220)); rod(n, L(n, kn), L(n, ax), .088, .075, 20, slot='Paint', base=(214, 217, 220))
