@@ -3,7 +3,7 @@ import { useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
 import { FILES, withDraco } from '../lib/assets';
 import { clamp, ease, span } from '../lib/maths';
-import type { Screen } from '../lib/seat';
+import { SKIN_WIN, type Screen } from '../lib/seat';
 import { quality } from '../lib/quality';
 
 export interface AircraftState {
@@ -101,7 +101,7 @@ export const AtrAircraft = forwardRef<AircraftHandle, { sun: THREE.Vector3; sunC
       const b = flash(1.15, 0, 0.17), l = 0.45 + 0.55 * dusk;
       kit.red(11 * l); kit.green(9 * l); kit.beacon(0.25 + 30 * b * l); kit.belly(0.25 + 30 * flash(1.15, 0.56, 0.17) * l); kit.strobe(0.1 + 34 * Math.max(flash(1.4, 0.3, 0.05), flash(1.4, 0.18, 0.05)) * l); kit.lamps(0.4 + landing * 16);
       if (wash.current) wash.current.intensity = b * 26 * l * dusk;
-      for (const m of kit.glass) m.emissiveIntensity = 0.03 + 0.12 * dusk;
+      for (const m of kit.glass) m.emissiveIntensity = 0.02 + 0.03 * dusk;
       cone.uniforms.uOn.value = landing * (0.35 + 0.65 * dusk); if (beams.current) beams.current.visible = landing > 0.01 && !quality.low && !within.current;
       if (pool.current) pool.current.intensity = landing * 420 * dusk;
       // gear folds away: nose leg forwards, main legs in towards the fuselage
@@ -116,12 +116,12 @@ export const AtrAircraft = forwardRef<AircraftHandle, { sun: THREE.Vector3; sunC
       <primitive object={scene} />
       <group ref={panes}><WindowFrame side={1} /><WindowFrame side={-1} /></group>
       <group ref={beams}>
-        {[-1.32, 1.32].map((z) => <mesh key={z} geometry={beam} material={cone} position={[1.7, -1.05, z]} scale={[1, 0.7, 0.7]} rotation={[0, 0, -0.055]} renderOrder={8} />)}
-        <mesh geometry={beam} material={cone} position={[10.2, -1.62, 0]} rotation={[0, 0, -0.03]} scale={[0.6, 0.6, 0.6]} renderOrder={8} />
+        {[-1.27, 1.27].map((z) => <mesh key={z} geometry={beam} material={cone} position={[2.5, -1.12, z]} scale={[1, 0.7, 0.7]} rotation={[0, 0, -0.055]} renderOrder={8} />)}
+        <mesh geometry={beam} material={cone} position={[10.5, -1.62, 0]} rotation={[0, 0, -0.03]} scale={[0.6, 0.6, 0.6]} renderOrder={8} />
       </group>
       <primitive object={aim} />
       <spotLight ref={pool} position={[10.3, -1.5, 0]} target={aim} color="#ffe6c2" angle={0.5} penumbra={0.9} distance={46} decay={1.6} intensity={0} />
-      <pointLight ref={wash} position={[-3, 2.1, 0]} color="#ff2a16" distance={16} decay={2} intensity={0} />
+      <pointLight ref={wash} position={[-3.7, 2.0, 0]} color="#ff2a16" distance={16} decay={2} intensity={0} />
     </group>
   );
 });
@@ -129,15 +129,15 @@ export const AtrAircraft = forwardRef<AircraftHandle, { sun: THREE.Vector3; sunC
 export function WindowFrame({ side }: { side: 1 | -1 }) {
   const kit = useMemo(() => {
     const path = (w: number, h: number, r: number) => { const s = new THREE.Shape(), x = w / 2, y = h / 2; s.moveTo(-x + r, -y); s.lineTo(x - r, -y); s.absarc(x - r, -y + r, r, -Math.PI / 2, 0, false); s.lineTo(x, y - r); s.absarc(x - r, y - r, r, 0, Math.PI / 2, false); s.lineTo(-x + r, y); s.absarc(-x + r, y - r, r, Math.PI / 2, Math.PI, false); s.lineTo(-x, -y + r); s.absarc(-x + r, -y + r, r, Math.PI, Math.PI * 1.5, false); return s; };
-    const rim = path(0.43, 0.56, 0.18); rim.holes.push(path(0.30, 0.43, 0.135)); const seal = path(0.312, 0.442, 0.14); seal.holes.push(path(0.272, 0.402, 0.122));
-    return { rim: new THREE.ExtrudeGeometry(rim, { depth: 0.004, bevelEnabled: true, bevelSize: 0.004, bevelThickness: 0.003, bevelSegments: 3, curveSegments: 20 }), seal: new THREE.ExtrudeGeometry(seal, { depth: 0.002, bevelEnabled: true, bevelSize: 0.003, bevelThickness: 0.006, bevelSegments: 3, curveSegments: 20 }), pane: new THREE.ShapeGeometry(path(0.29, 0.42, 0.13), 20) };
+    const rim = path(0.345, 0.43, 0.13); rim.holes.push(path(0.268, 0.348, 0.098)); const seal = path(0.28, 0.36, 0.103); seal.holes.push(path(0.248, 0.328, 0.09));
+    return { rim: new THREE.ExtrudeGeometry(rim, { depth: 0.004, bevelEnabled: true, bevelSize: 0.004, bevelThickness: 0.003, bevelSegments: 3, curveSegments: 20 }), seal: new THREE.ExtrudeGeometry(seal, { depth: 0.002, bevelEnabled: true, bevelSize: 0.003, bevelThickness: 0.006, bevelSegments: 3, curveSegments: 20 }), pane: new THREE.ShapeGeometry(path(0.262, 0.342, 0.096), 20) };
   }, []);
   useEffect(() => () => Object.values(kit).forEach((g) => g.dispose()), [kit]);
   return (
-    <group position={[4.985, 0.28, side * 1.418]} rotation={[side > 0 ? -0.19 : 0.19, side > 0 ? 0 : Math.PI, 0]}>
+    <group position={[SKIN_WIN, 0.18, side * 1.431]} rotation={[side > 0 ? -0.152 : 0.152, side > 0 ? 0 : Math.PI, 0]}>
       <mesh geometry={kit.rim}><meshPhysicalMaterial color="#e9ebee" roughness={0.3} clearcoat={0.6} clearcoatRoughness={0.12} /></mesh>
       <mesh geometry={kit.seal}><meshStandardMaterial color="#17181b" roughness={0.6} /></mesh>
-      <mesh geometry={kit.pane} position-z={0.004}><meshPhysicalMaterial color="#07090c" roughness={0.04} envMapIntensity={1.1} /></mesh>
+      <mesh geometry={kit.pane} position-z={0.004}><meshPhysicalMaterial color="#15191f" roughness={0.05} emissive="#ffdcb4" emissiveIntensity={0.008} /></mesh>
     </group>
   );
 }

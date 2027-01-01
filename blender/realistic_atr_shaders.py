@@ -77,9 +77,9 @@ def relief(t, uv, strength, extra=None, extra_d=.0004):
 def paint():
     m = material('Mat_Livery_Paint'); t = Tree(m); base, uv = albedo(t)
     pos = t.add('ShaderNodeTexCoord').outputs['Object']
-    # roughness wanders between 0.18 and 0.34
+    # roughness wanders a little, between 0.20 and 0.27
     n = t.math('ADD', t.math('MULTIPLY', t.noise(pos, 2.1), .6), t.math('MULTIPLY', t.noise(pos, 23.0), .4))
-    rough = t.ramp(n, .34, .66, .18, .34)
+    rough = t.ramp(n, .30, .70, .20, .27)
     # dirt drags aft and collects in the crevices
     streak = t.add('ShaderNodeMapping', inputs={'Vector': pos, 'Scale': (.35, 5.5, 5.5)}).outputs[0]
     dirt = t.ramp(t.noise(streak, 1.7, 7.0, .62), .50, .82)
@@ -112,13 +112,13 @@ def simple(name, colour, rough, metal=0.0, noise=30.0, vary=.25, use_albedo=Fals
 
 def glass():
     """Dark tinted glass. With an object called *Interior* behind it the glass turns see-through;
-    without one a soft cabin glow is painted into the pane."""
+    without one a faint cabin light is painted into the pane."""
     has = any(re.search('interior', o.name, re.I) and o.type == 'MESH' for o in bpy.data.objects)
     m = material('Mat_Cabin_Glass'); t = Tree(m); g = t.add('ShaderNodeTexCoord').outputs['Object']; sep = t.add('ShaderNodeSeparateXYZ', inputs={0: g})
-    per = t.math('FRACT', t.math('MULTIPLY', t.math('FLOOR', t.math('DIVIDE', sep.outputs[0], .765)), .618))
+    per = t.math('FRACT', t.math('MULTIPLY', t.math('FLOOR', t.math('DIVIDE', sep.outputs[0], .5444)), .618))
     glow = t.math('MULTIPLY', t.ramp(sep.outputs[2], .12, .44), t.ramp(per, .2, .9, .25, 1.0))
     ahead = t.ramp(sep.outputs[0], 8.2, 8.0)  # none on the flight deck
-    t.bsdf(Base_Color=rgb('#0d1116'), Roughness=.045, IOR=1.52, Transmission_Weight=.92 if has else 0.0, Coat_Weight=.0, Emission_Color=rgb('#ffb266'), Emission_Strength=0.0 if has else t.math('MULTIPLY', t.math('MULTIPLY', glow, ahead), .55))
+    t.bsdf(Base_Color=rgb('#15191f'), Roughness=.045, IOR=1.52, Transmission_Weight=.92 if has else 0.0, Coat_Weight=.0, Emission_Color=rgb('#ffdcb4'), Emission_Strength=0.0 if has else t.math('MULTIPLY', t.math('MULTIPLY', glow, ahead), .05))
     mi = material('Mat_Cabin_Interior'); ti = Tree(mi); ti.bsdf(Base_Color=rgb('#c9a988'), Roughness=.9, Emission_Color=rgb('#ffbf80'), Emission_Strength=.8)
     for o in bpy.data.objects:
         if o.type == 'MESH' and re.search('interior', o.name, re.I): o.data.materials.clear(); o.data.materials.append(mi)

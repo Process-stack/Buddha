@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { AIRPORTS } from '../data/flights';
 import { EVEREST_EX, LAT0, LON0, KX, KZ, everestPath, wx, wz, type World } from '../scene/world';
 import { craft, getRoute, routeSince, type Part } from './store';
-import { PITCH, TALL, bestMoment, eyeOf, gaze, getSeat, seatSince, spot, stretch, type Spot } from './seat';
+import { PITCH, SKIN_WIN, TALL, bestMoment, eyeOf, gaze, getSeat, seatSince, spot, stretch, type Spot } from './seat';
 import { clamp, damp, ease, lerp, span } from './maths';
 import { quality } from './quality';
 
@@ -35,7 +35,7 @@ export interface Shot {
 const shot = (): Shot => ({ T: new THREE.Vector3(), D: 1, az: 0, el: 0, fov: 25, sx: 0, sy: 0, ex: 1, P: new THREE.Vector3(), S: 0.001, yaw: 0, pitch: 0, roll: 0, show: true, cloud: 0, map: 0, throttle: 1, gear: 0, landing: 0, eye: new THREE.Vector3(), aim: new THREE.Quaternion(), clouds: 0, cover: 0.5, band: [2.2, 3.7], cabin: false, apron: false, seat: false });
 
 const PARTS: Record<Part, { az: number; el: number; D: number; at: [number, number, number] }> = {
-  all: { az: 0.62, el: 0.07, D: 42, at: [0, 0.6, 0] }, wing: { az: 0.35, el: 0.62, D: 30, at: [0, 1, 2] }, props: { az: 0.86, el: 0.035, D: 7.2, at: [3.6, 1.02, 3.7] },
+  all: { az: 0.62, el: 0.07, D: 42, at: [0, 0.6, 0] }, wing: { az: 0.35, el: 0.62, D: 30, at: [0, 1, 2] }, props: { az: 0.86, el: 0.035, D: 7.2, at: [3.16, 1.02, 3.7] },
   cabin: { az: 0.3, el: 0.02, D: 15, at: [6.2, 0.3, 0.6] }, tail: { az: -0.72, el: 0.12, D: 21, at: [-11, 2.4, 0] }, gear: { az: 0.6, el: -0.03, D: 13, at: [0.6, -1.6, 1.2] },
 };
 export interface Layout { W: number; H: number; sky: number; arrive: number; cabin: number; everest: number; aircraft: number; seat: number; takeoff: number; routes: number; end: number }
@@ -89,8 +89,8 @@ export class Director {
   private arrive(v: number): Shot {
     const o = this.base(this.s.arrive), f = ease(this.flip), n = this.narrow, way = -Math.cos(f * Math.PI), near = ease(span(v, 0, 0.44)), into = ease(span(v, 0.60, 1));
     o.ex = EX.ground; o.P.copy(this.home); o.P.y = this.home.y * o.ex + 0.00256; o.yaw = Math.PI * (1 - f); o.apron = true;
-    o.T.copy(o.P); o.T.x += lerp(-way * 0.0010, way * WIN_IN * 0.001, ease(span(v, 0.56, 0.86))); o.T.y += lerp(0.0004, 0.00028, into); o.T.z += lerp(0, 0.00144, into);
-    const rest = 0.049 * this.tall() * (n ? 0.86 : 1); o.D = Math.exp(lerp(lerp(Math.log(rest * 1.28), Math.log(rest), near), Math.log(0.00062), into)); o.fov = lerp(27, 40, into);
+    o.T.copy(o.P); o.T.x += lerp(-way * 0.0010, way * SKIN_WIN * 0.001, ease(span(v, 0.56, 0.86))); o.T.y += lerp(0.0004, 0.00018, into); o.T.z += lerp(0, 0.00144, into);
+    const rest = 0.049 * this.tall() * (n ? 0.86 : 1); o.D = Math.exp(lerp(lerp(Math.log(rest * 1.28), Math.log(rest), near), Math.log(0.00052), into)); o.fov = lerp(27, 40, into);
     o.az = lerp(lerp(0.34 * way, 0.50 * way, near) + 0.10 * way * span(v, 0.44, 0.62), 0, into); o.el = lerp(lerp(0.030, 0.012, near), 0, into); o.sy = lerp(n ? 0.05 : 0.03, 0, into) * near;
     // engines running, so the propellers blur
     o.throttle = 0.58; o.gear = 1; o.landing = 0.8 * (1 - into); return this.orbit(o);

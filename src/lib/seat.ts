@@ -3,6 +3,7 @@ import { RANGE, type Peak, type Route } from '../data/flights';
 import { clamp, lerp } from './maths';
 
 export const ROWS = 17, PITCH = 0.765;
+export const SKIN_WIN = 4.762; // where the camera goes in, seen from outside: real cabin windows sit closer together than the seats, so the nearest one is a hand's width aft
 export interface Seat { row: number; side: 'left' | 'right'; aisle: boolean; /** How far along the route, 0 to 1. Null means the best moment. */ at: number | null }
 export interface Spot { lon: number; lat: number; /** km above sea level */ h: number; /** degrees from north */ heading: number }
 export interface Sight { peak: Peak; km: number; /** degrees from straight out of the window, towards the nose positive */ off: number; /** degrees above the horizontal */ up: number }
