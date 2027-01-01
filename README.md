@@ -26,6 +26,7 @@ Add `?q=low` or `?q=high` to the address to force the light or full version. Pho
 | How long each stop lasts | the heights under "the journey" in `src/styles.css` |
 | Renderer, bloom, vignette, tone mapping | `src/scene/BuddhaScene.tsx` |
 | Propellers, lamps, landing gear | `src/scene/AtrAircraft.tsx` |
+| Sound: propellers, cabin and wind, made in the browser with no audio files | `src/lib/sound.ts` (`mixAt` sets what is heard where) |
 | Smooth scrolling: how many pixels to draw | `src/lib/pace.ts` (add `?px=2` to the address to hold 2 million) |
 | Still picture and restart if the graphics chip drops the scene | `src/scene/BuddhaScene.tsx`, `#rest` in `src/styles.css` |
 | Mountains and sky | `src/scene/HimalayaTerrain.tsx`, `src/scene/world.ts` |

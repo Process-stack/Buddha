@@ -38,6 +38,10 @@ header #menu{text-shadow:none}
 .pill{display:inline-flex;align-items:center;padding:.55em 1.25em .5em;border:1px solid currentColor;border-radius:99px;font-weight:500;transition:background .25s,color .25s}
 .pill:hover{background:#fff;color:#1c2438}.light .pill:hover{background:#111827;color:#fff}
 .book a{font-weight:500}.book a:not(.pill):hover{opacity:.7}
+/* Sound button: the icon alone until there is room for words */
+.sound{display:inline-flex;align-items:center;justify-content:center;gap:.45em;min-width:44px;min-height:44px;font-weight:500;white-space:nowrap}
+@media (hover:hover){.sound:hover{opacity:.7}}
+@media (max-width:1439px){.sound span{display:none}}
 header::after{content:"";position:absolute;inset:auto 0 0;height:1px;background:currentColor;opacity:0;transition:opacity .35s}.hero header::after{opacity:.24}
 .no3d header{position:absolute}
 

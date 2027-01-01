@@ -1,10 +1,17 @@
-import { useEffect, useRef, useState } from 'react';
-import { ArrowDown, Menu, X } from 'lucide-react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { ArrowDown, Menu, Volume2, VolumeX, X } from 'lucide-react';
 import { nice } from './data/flights';
 import { resolve, url } from './lib/assets';
+import { canPlay, setSound, soundOn, watchSound } from './lib/sound';
 import type { Route } from './data/flights';
 
 export const LINKS = [['Start', '#top'], ['Cabin', '#cabin'], ['Everest', '#everest'], ['Aircraft', '#aircraft'], ['Your seat', '#seat'], ['Flight times', '#routes'], ['Contact', '#company']] as const;
+
+/** Propellers, cabin and wind, following the scroll. Silent until pressed. */
+function Sound() {
+  const on = useSyncExternalStore(watchSound, soundOn); if (!canPlay) return null;
+  return <button type="button" className="sound" aria-pressed={on} aria-label="Sound" title={on ? 'Turn sound off' : 'Turn sound on'} onClick={() => setSound(!on)}>{on ? <Volume2 size={22} aria-hidden="true" /> : <VolumeX size={22} aria-hidden="true" />}<span aria-hidden="true">{on ? 'Sound on' : 'Sound off'}</span></button>;
+}
 
 /** Site navigation. White over the opening film and the 3D journey, dark over the map and the white pages (see .light in styles.css). */
 export function Nav() {
@@ -13,12 +20,13 @@ export function Nav() {
   return (
     <header className="fixed inset-x-0 top-0 z-20 text-white transition-colors">
       <div className="bar relative flex items-center justify-between py-5 lg:py-6">
-        <a href="#top" className="text-2xl font-semibold tracking-tight whitespace-nowrap">Buddha Air <span className="ml-1 text-sm font-medium tracking-normal opacity-75">concept design</span></a>
+        <a href="#top" className="text-2xl leading-none font-semibold tracking-tight whitespace-nowrap">Buddha Air <span className="max-[379px]:mt-1 max-[379px]:ml-0 max-[379px]:block ml-1 text-sm font-medium tracking-normal opacity-75">concept design</span></a>
         <nav aria-label="Main" className="hidden items-center gap-6 whitespace-nowrap lg:flex xl:gap-8">
           {LINKS.map(([n, h]) => <a key={h} href={h} className="font-medium transition-colors hover:opacity-70">{n}</a>)}
         </nav>
+        <div className="flex items-center gap-2 xl:gap-5"><Sound />
         <p className="book hidden items-center gap-5 xl:flex"><a href="https://www.buddhaair.com">Book flight</a><a className="pill" href="mailto:buddhaair@buddhaair.com">Enquire</a></p>
-        <button type="button" className="-mr-2 p-2 lg:hidden" aria-expanded={open} aria-controls="menu" aria-label={open ? 'Close menu' : 'Open menu'} onClick={() => setOpen(!open)}>{open ? <X size={26} /> : <Menu size={26} />}</button>
+        <button type="button" className="-mr-2 p-2 lg:hidden" aria-expanded={open} aria-controls="menu" aria-label={open ? 'Close menu' : 'Open menu'} onClick={() => setOpen(!open)}>{open ? <X size={26} /> : <Menu size={26} />}</button></div>
         {open && (
           <nav id="menu" aria-label="Main" className="absolute inset-x-4 top-full rounded-2xl bg-white/95 p-3 text-gray-900 shadow-xl backdrop-blur lg:hidden">
             {LINKS.map(([n, h]) => <a key={h} href={h} onClick={() => setOpen(false)} className="block rounded-lg px-4 py-3 text-lg font-medium transition-colors hover:bg-gray-100">{n}</a>)}
