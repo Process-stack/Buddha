@@ -11,7 +11,7 @@ const volume = (d: Uint8Array<ArrayBuffer>, n: number) => { const t = new THREE.
 export async function buildClouds(world: World) {
   const raw = new Uint8Array(await (await fetch(resolve(url('/terrain/cloud.bin')))).arrayBuffer());
   const buf = raw[0] === 0x1f && raw[1] === 0x8b ? new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()) : raw;
-  const steps = quality.low ? 26 : 56, scale = quality.low ? 0.4 : 0.5;
+  const steps = quality.low ? 24 : 42, scale = quality.low ? 0.4 : 0.5, most = quality.low ? 0.10e6 : 0.30e6; // soft things need few pixels: never march more rays than this
   const own = { nB: { value: volume(buf.slice(0, N ** 3), N) }, nD: { value: volume(buf.slice(N ** 3, N ** 3 + M ** 3), M) }, uAmount: { value: 0 }, uCover: { value: 0.5 }, uBand: { value: new THREE.Vector2(2.2, 3.7) }, uInv: { value: new THREE.Matrix4() }, uEye: { value: new THREE.Vector3() }, uSeed: { value: 0 } };
   const march = new THREE.ShaderMaterial({
     uniforms: { ...world.U, ...own }, depthTest: false, depthWrite: false, defines: { STEPS: steps },
@@ -41,7 +41,7 @@ export async function buildClouds(world: World) {
           float u=(float(i)+j)/float(STEPS), s=t0+span*u*u*.75+span*u*.25, ds=span*(1.5*u+.25)/float(STEPS); vec3 p=ro+rd*s; vec3 k=vec3(p.x,p.y/uEx,p.z);
           if(k.y<5.2&&land(k.xz).x>k.y) break;
           float d=dens(k,s<34.); if(d<=.003) continue; d*=1.-smoothstep(95.,150.,s);
-          float od=0.; for(int m=1;m<=4;m++){ float r=float(m)*float(m)*.085; od+=dens(k+vec3(uSunDir.x,uSunDir.y/uEx,uSunDir.z)*r,m<2)*r*1.4; }
+          float od=0.; for(int m=1;m<=3;m++){ float r=float(m)*float(m)*.13; od+=dens(k+vec3(uSunDir.x,uSunDir.y/uEx,uSunDir.z)*r,false)*r*1.5; }
           float beer=exp(-od*4.6)+.28*exp(-od*1.1), powder=1.-.72*exp(-d*5.5);
           float hgt=clamp((k.y-uBand.x)/(uBand.y-uBand.x),0.,1.);
           vec3 c=sunC*beer*ph*powder+skyC*mix(.42,1.12,hgt);
@@ -64,7 +64,7 @@ export async function buildClouds(world: World) {
   return {
     /** amount 0 to 1; cover is how much of the sky they fill; band is base and top in km. */
     draw(gl: THREE.WebGLRenderer, cam: THREE.PerspectiveCamera, amount: number, cover: number, band: [number, number]) {
-      lay.visible = amount > 0.004; if (!lay.visible) return; const s = gl.getDrawingBufferSize(new THREE.Vector2()), w = Math.max(2, Math.round(s.x * scale)), h = Math.max(2, Math.round(s.y * scale)); if (rt.width !== w || rt.height !== h) { rt.setSize(w, h); lay.material.uniforms.px.value.set(1 / w, 1 / h); }
+      lay.visible = amount > 0.004; if (!lay.visible) return; const s = gl.getDrawingBufferSize(new THREE.Vector2()), f = Math.min(scale, Math.sqrt(most / (s.x * s.y))), w = Math.max(2, Math.round(s.x * f)), h = Math.max(2, Math.round(s.y * f)); if (rt.width !== w || rt.height !== h) { rt.setSize(w, h); lay.material.uniforms.px.value.set(1 / w, 1 / h); }
       own.uAmount.value = amount; own.uCover.value = cover; own.uBand.value.set(...band); own.uEye.value.copy(cam.position); own.uInv.value.copy(m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)).invert(); own.uSeed.value = quality.still ? 0 : (frame = (frame + 1) % 16);
       const old = gl.getRenderTarget(), auto = gl.autoClear, tone = gl.toneMapping; gl.toneMapping = THREE.NoToneMapping; gl.setRenderTarget(rt); gl.setClearColor(0, 0); gl.clear(); gl.render(small, eye); gl.setRenderTarget(old); gl.autoClear = auto; gl.toneMapping = tone;
     },

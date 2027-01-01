@@ -216,6 +216,18 @@ export async function buildWorld({ low = false } = {}) {
         #include <colorspace_fragment>
       }`,
   });
+  /** Cuts a grid of points into tiles that are skipped when they are out of view. `box` gives a tile's [centre, radius]. Within a tile the triangles run in narrow bands, so neighbours reuse each other's corners. */
+  const tiles = (pos: THREE.BufferAttribute, nx: number, nz: number, cols: number, rows: number, mat: THREE.Material, lift: [number, number], flip = false) => { // flip: rows run away from the viewer, so triangles turn the other way
+    const all = new THREE.Group(), BAND = 14, box = new THREE.Box3(), p = new THREE.Vector3();
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      const x0 = Math.round(c * nx / cols), x1 = Math.round((c + 1) * nx / cols), z0 = Math.round(r * nz / rows), z1 = Math.round((r + 1) * nz / rows), idx = new Uint32Array((x1 - x0) * (z1 - z0) * 6); let k = 0;
+      for (let s = x0; s < x1; s += BAND) for (let j = z0; j < z1; j++) for (let i = s; i < Math.min(x1, s + BAND); i++) { const a = j * (nx + 1) + i, b = a + nx + 1; const d = flip ? b : a + 1, e = flip ? a + 1 : b; idx[k++] = a; idx[k++] = e; idx[k++] = d; idx[k++] = e; idx[k++] = b + 1; idx[k++] = d; }
+      box.makeEmpty(); for (let j = z0; j <= z1; j += Math.max(1, (z1 - z0) >> 2)) for (let i = x0; i <= x1; i += Math.max(1, (x1 - x0) >> 2)) for (const y of lift) box.expandByPoint(p.set(pos.getX(j * (nx + 1) + i), y, pos.getZ(j * (nx + 1) + i))); for (const i of [x0, x1]) for (const y of lift) box.expandByPoint(p.set(pos.getX(z1 * (nx + 1) + i), y, pos.getZ(z1 * (nx + 1) + i)));
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', pos); g.setIndex(new THREE.BufferAttribute(idx, 1)); g.boundingSphere = box.getBoundingSphere(new THREE.Sphere()); g.boundingSphere.radius *= 1.06; all.add(new THREE.Mesh(g, mat));
+    }
+    scene.add(all); return all;
+  };
+  const dress = (g: THREE.Group, m: THREE.Material) => { for (const c of g.children) (c as THREE.Mesh).material = m; };
   /** focus: [x, z] in 0-1 where the mesh is packed tighter, so skylines stay sharp where the camera looks. */
   const patch = (b: THREE.Vector4, nx: number, nz: number, mat: THREE.Material, focus?: [number, number]) => {
     const g = new THREE.PlaneGeometry(b.z - b.x, b.w - b.y, nx, nz); g.rotateX(-Math.PI / 2); g.translate((b.x + b.z) / 2, 0, (b.y + b.w) / 2);
@@ -223,10 +235,10 @@ export async function buildWorld({ low = false } = {}) {
       const pull = (u: number, c: number) => { const k = 0.62, d = u < c ? c : 1 - c, t = (u - c) / d; return c + d * t * (1 - k + k * t * t); }, p = g.attributes.position as THREE.BufferAttribute, w = b.z - b.x, h = b.w - b.y;
       for (let i = 0; i < p.count; i++) p.setXYZ(i, b.x + w * pull((p.getX(i) - b.x) / w, focus[0]), 0, b.y + h * pull((p.getZ(i) - b.y) / h, focus[1]));
     }
-    const m = new THREE.Mesh(g, mat); m.frustumCulled = false; scene.add(m); return m;
+    return tiles(g.attributes.position as THREE.BufferAttribute, nx, nz, Math.round(nx / 90), Math.round(nz / 90), mat, [-3, 16]);
   };
-  const wide = patch(bN, low ? 580 : 870, low ? 306 : 460, landMat(true));
-  const coarse = patch(bN, 420, 222, wide.material);
+  const open = landMat(true), wide = patch(bN, low ? 580 : 870, low ? 306 : 460, open);
+  const coarse = patch(bN, 420, 222, open);
   const solid = landMat(false);
   const near = { annapurna: patch(fine.annapurna.b, low ? 490 : 1050, low ? 304 : 650, solid, [0.46, 0.42]), everest: patch(fine.everest.b, low ? 535 : 1120, low ? 304 : 636, solid, [0.70, 0.42]) };
 
@@ -236,11 +248,11 @@ export async function buildWorld({ low = false } = {}) {
           vec2 q=uvIn(bF,vP.xz), i=min(q,1.-q)*(bF.zw-bF.xy); if(min(i.x,i.y)>5.) discard;
         #endif
         gl_FragColor=vec4(length(vP-cameraPosition)); }` });
-  const probes = views ? [probe(wide.material as THREE.ShaderMaterial), probe(solid)] : [], grey = new THREE.Color();
+  const probes = views ? [probe(open), probe(solid)] : [], grey = new THREE.Color();
   const depth = (gl: THREE.WebGLRenderer, cam: THREE.Camera, to: THREE.WebGLRenderTarget) => {
     const keep = { t: gl.getRenderTarget(), c: gl.getClearColor(grey).clone(), a: gl.getClearAlpha(), auto: gl.autoClear }, show = scene.children.map((o) => o.visible); scene.children.forEach((o) => { o.visible = o === coarse || o === near.everest; }); U.uHole.value = 1;
-    coarse.material = probes[0]; near.everest.material = probes[1]; gl.setRenderTarget(to); gl.setClearColor(0xffffff, 1); gl.setClearColor(new THREE.Color(400, 400, 400), 1); gl.autoClear = true; gl.render(scene, cam);
-    coarse.material = wide.material; near.everest.material = solid; scene.children.forEach((o, i) => { o.visible = show[i]; }); gl.setRenderTarget(keep.t); gl.setClearColor(keep.c, keep.a); gl.autoClear = keep.auto;
+    dress(coarse, probes[0]); dress(near.everest, probes[1]); gl.setRenderTarget(to); gl.setClearColor(0xffffff, 1); gl.setClearColor(new THREE.Color(400, 400, 400), 1); gl.autoClear = true; gl.render(scene, cam);
+    dress(coarse, open); dress(near.everest, solid); scene.children.forEach((o, i) => { o.visible = show[i]; }); gl.setRenderTarget(keep.t); gl.setClearColor(keep.c, keep.a); gl.autoClear = keep.auto;
   };
 
   // cloud lying in the valleys: stacked sheets that thin out with height and stop at the hillsides
@@ -280,13 +292,12 @@ export async function buildWorld({ low = false } = {}) {
 
   // The whole range, Dhaulagiri to Kanchenjunga, for looking out from any scheduled flight. It loads once the page is up.
   // Its mesh is a fan opening from the aircraft, so distant ridges get as many points across the picture as near ones.
-  let fan: THREE.Mesh | undefined, hR: Float32Array | undefined, asked: Promise<void> | undefined, lost = false; const fanMat = landMat(false, true);
+  let fan: THREE.Group | undefined, hR: Float32Array | undefined, asked: Promise<void> | undefined, lost = false; const fanMat = landMat(false, true);
   const fanMesh = () => {
     const nx = low ? 520 : 1180, rows: number[] = []; for (let i = 0, n = low ? 50 : 110; i < n; i++) rows.push(1.2 * Math.pow(28 / 1.2, i / n)); for (let r = 28, d = low ? 0.42 : 0.19; r < 135; r += d) rows.push(r); for (let i = 0, n = low ? 40 : 90; i <= n; i++) rows.push(135 * Math.pow(260 / 135, i / n));
-    const nz = rows.length, pos = new Float32Array((nx + 1) * nz * 3), idx = new Uint32Array(nx * (nz - 1) * 6), half = 72 * Math.PI / 180;
+    const nz = rows.length, pos = new Float32Array((nx + 1) * nz * 3), half = 72 * Math.PI / 180;
     for (let j = 0, k = 0; j < nz; j++) for (let i = 0; i <= nx; i++) { const a = (i / nx * 2 - 1) * half; pos[k++] = Math.sin(a) * rows[j]; pos[k++] = 0; pos[k++] = -Math.cos(a) * rows[j]; }
-    for (let j = 0, k = 0; j < nz - 1; j++) for (let i = 0; i < nx; i++) { const a = j * (nx + 1) + i, b = a + nx + 1; idx[k++] = a; idx[k++] = a + 1; idx[k++] = b; idx[k++] = b; idx[k++] = a + 1; idx[k++] = b + 1; }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(new THREE.BufferAttribute(idx, 1)); const m = new THREE.Mesh(g, fanMat); m.frustumCulled = false; m.visible = false; scene.add(m); return m;
+    const m = tiles(new THREE.BufferAttribute(pos, 3), nx, nz - 1, 14, 5, fanMat, [-9, 16], true); m.visible = false; return m;
   };
   const loadRange = (gl: THREE.WebGLRenderer, done: () => void) => asked ??= (async () => {
     const t = T.range, [h, c, f] = await Promise.all([unpack('range', t), tex(`/terrain/range_colour${z}.webp`), tex(`/terrain/range_form${z}.webp`)]); hR = h; let g = h, q = t;

@@ -45,6 +45,8 @@ const facing = (from: THREE.Vector3, to: THREE.Vector3, q: THREE.Quaternion) => 
 
 // The walk through the cabin, in the aircraft's own metres: x forward, y up, z right. [progress, eye, look at]
 type Key = [number, [number, number, number], [number, number, number]];
+/** What a change of place passes through. Always light: a dark one looks like the page has failed. */
+const CABIN_LIGHT = [229, 220, 209], MIST = [214, 225, 238], SUNRISE_GLOW = [255, 226, 184];
 const CLOUD = 0.75; // how far down the first stretch the airport takes over from the sky
 const WIN_IN = 4.985, WIN_OUT = 5.75; // the window we come in by, and the one we leave by
 const WALK: Key[] = [
@@ -57,7 +59,7 @@ const walk = (t: number, k: 1 | 2, out: THREE.Vector3) => { // Catmull-Rom with 
 };
 
 export class Director {
-  y = scrollY; flip = getRoute().side === 'left' ? 1 : 0; t = 0; L!: Layout; chapter: Chapter = 'sky'; p = 0; out = shot(); dusk = 1; mapOn = 0; groundY = 0; age = 9; /** The golden-hour picture between clouds and airport: how visible, and how far it has pushed in. */ plate = [0, 0]; /** A flash of dark glass or sun that hides a change of place: [r, g, b, amount]. */ veil = [0, 0, 0, 0]; way = 1;
+  y = scrollY; flip = getRoute().side === 'left' ? 1 : 0; t = 0; L!: Layout; chapter: Chapter = 'sky'; p = 0; out = shot(); dusk = 1; mapOn = 0; groundY = 0; age = 9; /** The golden-hour picture between clouds and airport: how visible, and how far it has pushed in. */ plate = [0, 0]; /** A flash of cabin light, mist or sun that hides a change of place: [r, g, b, amount]. */ veil = [0, 0, 0, 0]; way = 1;
   private s = { sky: shot(), arrive: shot(), cabin: shot(), view: shot(), craft: shot(), seat: shot(), run: shot(), map: shot(), a: shot() };
   private goal = { x: -98, z: -25, D: 1230 }; private c = { ...PARTS.all, at: [...PARTS.all.at] }; private turn = 0; private gearDown = 0;
   private path: THREE.CatmullRomCurve3; private home: THREE.Vector3; curve?: THREE.QuadraticBezierCurve3; curveKey = '';
@@ -173,19 +175,19 @@ export class Director {
     const { L } = this; this.t += dt; this.age = (performance.now() - routeSince()) / 1000 + (routeSince() ? 0 : 9);
     this.y = quality.still || Math.abs(scrollY - this.y) > L.H * 3 ? scrollY : damp(this.y, scrollY, 5.2, dt); const y = pose ?? this.y; this.plate[0] = 0; // a slow, heavy camera
     this.way = getRoute().side === 'left' ? 1 : -1; this.flip = clamp(this.flip + this.way * (quality.still ? 1 : dt / 2.6)); if (y > L.end + 4) return null;
-    const v = this.veil; v[3] = 0; const at = (r: number, g: number, b: number, a: number) => { if (a > v[3]) { v[0] = r; v[1] = g; v[2] = b; v[3] = a; } }; this.p = 0; let o: Shot;
+    const v = this.veil; v[3] = 0; const at = ([r, g, b]: readonly number[], a: number) => { if (a > v[3]) { v[0] = r; v[1] = g; v[2] = b; v[3] = a; } }; this.p = 0; let o: Shot;
     if (y < L.arrive) { this.chapter = 'sky'; this.w.use('annapurna'); const u = span(y, L.sky, L.arrive); o = this.sky(u); this.mood('golden', 'golden', 0); this.plate[0] = ease(span(u, 0.655, CLOUD - 0.015)) * (1 - ease(span(u, CLOUD + 0.015, 0.97))); this.plate[1] = span(u, CLOUD - 0.03, 1); }
-    else if (y < L.cabin) { this.chapter = 'arrive'; this.w.use('annapurna'); const q = span(y, L.arrive, L.cabin); o = this.arrive(q); this.mood('golden', 'golden', 0); at(9, 11, 16, span(q, 0.92, 0.985)); }
-    else if (y < L.everest) { this.chapter = 'cabin'; this.w.use('everest'); const q = span(y, L.cabin, L.everest); o = this.cabin(q); this.mood('morning', 'morning', 0); at(9, 11, 16, 1 - span(q, 0.0, 0.07)); }
+    else if (y < L.cabin) { this.chapter = 'arrive'; this.w.use('annapurna'); const q = span(y, L.arrive, L.cabin); o = this.arrive(q); this.mood('golden', 'golden', 0); at(CABIN_LIGHT, span(q, 0.92, 0.985)); }
+    else if (y < L.everest) { this.chapter = 'cabin'; this.w.use('everest'); const q = span(y, L.cabin, L.everest); o = this.cabin(q); this.mood('morning', 'morning', 0); at(CABIN_LIGHT, 1 - span(q, 0.0, 0.07)); }
     else if (y < L.seat - L.H * 0.5) {
       this.w.use('everest'); this.p = span(y, L.everest, L.aircraft - L.H); const c = ease(span(y, L.aircraft - L.H, L.aircraft - L.H * 0.1)), a = this.view(this.p); this.chapter = c > 0.4 ? 'craft' : 'view';
       if (c <= 0) o = a; else { const b = this.craftShot(dt, span(y, L.aircraft - L.H * 0.1, L.seat - L.H)); o = b; if (c < 1) { o = this.s.a; const k = o.T; Object.assign(o, { ...b, T: k, eye: o.eye, aim: o.aim, P: o.P }); o.T.copy(b.T); o.P.copy(b.P); o.P.x -= (1 - c) * 0.06; o.eye.lerpVectors(a.eye, b.eye, c); o.aim.slerpQuaternions(a.aim, b.aim, c); o.fov = lerp(a.fov, b.fov, c); o.sx = b.sx * c; o.sy = b.sy * c; } }
-      this.mood('morning', 'morning', 0); at(9, 11, 16, ease(span(y, L.seat - L.H * 0.9, L.seat - L.H * 0.56)));
+      this.mood('morning', 'morning', 0); at(MIST, ease(span(y, L.seat - L.H * 0.9, L.seat - L.H * 0.56)));
     } else if (y < L.takeoff - L.H * 0.5) {
-      this.w.use('range'); o = this.seatShot(dt); this.chapter = 'seat'; this.mood('day', 'day', 0); if (!quality.still) at(9, 11, 16, 1 - ease(span(this.t - this.blink, 0.05, 0.6))); at(9, 11, 16, this.w.settled ? 1 - ease(span(y, L.seat - L.H * 0.44, L.seat - L.H * 0.1)) : 1); at(255, 226, 184, ease(span(y, L.takeoff - L.H * 1.0, L.takeoff - L.H * 0.55)));
+      this.w.use('range'); o = this.seatShot(dt); this.chapter = 'seat'; this.mood('day', 'day', 0); if (!quality.still) at(MIST, 1 - ease(span(this.t - this.blink, 0.05, 0.6))); at(MIST, this.w.settled ? 1 - ease(span(y, L.seat - L.H * 0.44, L.seat - L.H * 0.1)) : 1); at(SUNRISE_GLOW, ease(span(y, L.takeoff - L.H * 1.0, L.takeoff - L.H * 0.55)));
     } else {
       this.w.use('annapurna'); const m = span(y, L.routes - L.H * 1.0, L.routes), t = span(y, L.takeoff - L.H * 0.5, L.routes - L.H * 1.0), a = this.takeoff(t), e = ease(m); o = m <= 0 ? a : m >= 1 ? this.map(dt) : this.blend(a, this.map(dt), e, this.s.a);
-      this.mood('runway', 'map', span(e, 0.1, 0.6)); this.chapter = m > 0.5 ? 'map' : 'takeoff'; at(255, 226, 184, 1 - ease(span(t, 0, 0.12)));
+      this.mood('runway', 'map', span(e, 0.1, 0.6)); this.chapter = m > 0.5 ? 'map' : 'takeoff'; at(SUNRISE_GLOW, 1 - ease(span(t, 0, 0.12)));
     }
     this.mapOn = clamp((o.map - 0.78) / 0.22); this.groundY = this.home.y * o.ex; return o;
   }

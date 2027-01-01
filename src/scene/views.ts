@@ -30,39 +30,50 @@ export const VIEWS = /* glsl */`
     c.rgb*=1.2; return c; }
 `;
 
-interface Slot { tex?: THREE.Texture; t: number; used: number }
+/** A picture goes to the graphics chip in strips, one a frame, because sending it whole would hold up the scroll. */
+interface Slot { tex?: THREE.Texture; rt?: THREE.WebGLRenderTarget; strips?: ImageBitmap[]; sent: number; t: number; used: number }
+const STRIP = 0.7e6; // pixels
+const drop = (s: Slot) => { s.strips?.slice(s.sent).forEach((b) => b.close()); s.rt?.dispose(); };
 export class Views {
   private slots = new Map<string, Slot>(); private frame = 0; private cam = new THREE.PerspectiveCamera(); private blank = new THREE.DataTexture(new Uint8Array(4), 1, 1); private eyes: THREE.Vector3[]; private off = false;
-  private depth = [0, 1].map(() => { const r = new THREE.WebGLRenderTarget(1536, 640, { type: THREE.HalfFloatType, format: THREE.RedFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false }); return { r, at: -1 }; });
-  readonly U = { vA: { value: this.blank as THREE.Texture }, vB: { value: this.blank as THREE.Texture }, vR: { value: this.blank as THREE.Texture }, dA: { value: this.depth[0].r.texture }, dB: { value: this.depth[1].r.texture }, eA: { value: new THREE.Vector3() }, eB: { value: new THREE.Vector3() }, uV: { value: new THREE.Vector4() }, uK: { value: new THREE.Vector2() } };
-  constructor(path: THREE.CatmullRomCurve3, ex: number) { this.blank.needsUpdate = true; this.eyes = STOPS.map((s) => { const p = path.getPointAt(s.at); p.y *= ex; return p; }); }
+  /** For each point on the flight, how far the ground is in every direction. All made behind the opening film. */
+  private depth = STOPS.map(() => undefined as THREE.WebGLRenderTarget | undefined);
+  readonly U = { vA: { value: this.blank as THREE.Texture }, vB: { value: this.blank as THREE.Texture }, vR: { value: this.blank as THREE.Texture }, dA: { value: this.blank as THREE.Texture }, dB: { value: this.blank as THREE.Texture }, eA: { value: new THREE.Vector3() }, eB: { value: new THREE.Vector3() }, uV: { value: new THREE.Vector4() }, uK: { value: new THREE.Vector2() } };
+  constructor(path: THREE.CatmullRomCurve3, private ex: number) { this.blank.needsUpdate = true; this.eyes = STOPS.map((s) => { const p = path.getPointAt(s.at); p.y *= ex; return p; }); }
 
   private get(name: string): Slot {
-    let s = this.slots.get(name); if (s) { s.used = this.frame; return s; } s = { t: 0, used: this.frame }; this.slots.set(name, s); const slot = s;
+    let s = this.slots.get(name); if (s) { s.used = this.frame; return s; } s = { t: 0, used: this.frame, sent: 0 }; this.slots.set(name, s); const slot = s;
     void (async () => {
-      const blob = await (await fetch(resolve(url(`/views/everest_${name}.webp`)))).blob(), img = await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); if (this.off || this.slots.get(name) !== slot) { img.close(); return; }
-      const t = new THREE.Texture(img as unknown as HTMLImageElement); t.flipY = false; t.premultiplyAlpha = false; t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.ClampToEdgeWrapping; t.anisotropy = 4;
-      t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.needsUpdate = true; slot.tex = t;
+      const blob = await (await fetch(resolve(url(`/views/everest_${name}.webp`)))).blob(), img = await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); const n = Math.ceil(img.width * img.height / STRIP), tall = Math.ceil(img.height / n), strips = await Promise.all(Array.from({ length: n }, (_, i) => createImageBitmap(img, 0, i * tall, img.width, Math.min(tall, img.height - i * tall), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }))), { width, height } = img; img.close(); if (this.off || this.slots.get(name) !== slot) { strips.forEach((b) => b.close()); return; }
+      slot.rt = new THREE.WebGLRenderTarget(width, height, { depthBuffer: false, colorSpace: THREE.SRGBColorSpace, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter }); slot.rt.texture.flipY = false; slot.strips = strips;
     })().catch(() => { /* the live mountains stay on show */ });
     return s;
   }
-  /** What the terrain hides from one of the points: distance to the first ground in every direction. */
-  private survey(gl: THREE.WebGLRenderer, w: World, k: 0 | 1, i: number) {
-    const d = this.depth[k]; if (d.at === i) return; d.at = i; const c = this.cam, n = 0.4; c.projectionMatrix.makePerspective(TAN.l * n, TAN.r * n, TAN.t * n, TAN.b * n, n, 500, gl.coordinateSystem); c.projectionMatrixInverse.copy(c.projectionMatrix).invert(); c.position.copy(this.eyes[i]); c.quaternion.identity(); c.updateMatrixWorld(true);
-    w.depth(gl, c, d.r);
+  /** Sends one strip of whichever picture is needed most. */
+  private send(gl: THREE.WebGLRenderer) {
+    let s: Slot | undefined; for (const k of this.slots.values()) if (k.strips && (!s || k.used > s.used)) s = k; if (!s) return;
+    const b = s.strips![s.sent], tall = Math.ceil(s.rt!.height / s.strips!.length), from = new THREE.Texture(b as unknown as HTMLImageElement); from.flipY = false; from.colorSpace = THREE.SRGBColorSpace; if (!s.sent) gl.initRenderTarget(s.rt!);
+    gl.copyTextureToTexture(from, s.rt!.texture, null, new THREE.Vector2(0, s.sent * tall)); from.dispose(); b.close(); if (++s.sent === s.strips!.length) { s.strips = undefined; s.tex = s.rt!.texture; }
   }
+  /** What the terrain hides from one of the points: distance to the first ground in every direction. */
+  private survey(gl: THREE.WebGLRenderer, w: World, i: number) {
+    const had = this.depth[i]; if (had) return had; const r = (this.depth[i] = new THREE.WebGLRenderTarget(1280, 534, { type: THREE.HalfFloatType, format: THREE.RedFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false }));
+    const c = this.cam, n = 0.4, was = w.U.uEx.value; c.projectionMatrix.makePerspective(TAN.l * n, TAN.r * n, TAN.t * n, TAN.b * n, n, 500, gl.coordinateSystem); c.projectionMatrixInverse.copy(c.projectionMatrix).invert(); c.position.copy(this.eyes[i]); c.quaternion.identity(); c.updateMatrixWorld(true);
+    w.use('everest'); w.U.uEx.value = this.ex; w.depth(gl, c, r); w.U.uEx.value = was; return r;
+  }
+  /** Surveys a few more points. Called while the opening film covers the scene. */
+  prepare(gl: THREE.WebGLRenderer, w: World, many: number) { for (let i = 0; i < STOPS.length && many > 0; i++) if (!this.depth[i]) { this.survey(gl, w, i); many--; } }
   /** near: how much of the Everest flight is on screen, 0 to 1. Pictures ahead of the camera load before they are needed. */
   update(gl: THREE.WebGLRenderer, w: World, eye: THREE.Vector3, on: boolean, soon: boolean, dt: number, still: boolean) {
-    const V = this.U.uV.value, e = this.eyes, n = STOPS.length - 1; this.frame++;
+    const V = this.U.uV.value, e = this.eyes, n = STOPS.length - 1; this.frame++; this.send(gl);
     if (!on) { V.set(0, 0, 0, 0); this.U.vA.value = this.U.vB.value = this.U.vR.value = this.blank; // let go of pictures before they are released
-      if (soon) { this.get('00'); this.get('01'); } else if (this.slots.size) this.trim(0); return; }
+      if (soon) { this.get('00'); this.get('01'); this.get('end'); } else if (this.slots.size) this.trim(0); return; }
     let i = 0; while (i < n - 1 && eye.x > e[i + 1].x) i++; const f = clamp((eye.x - e[i].x) / (e[i + 1].x - e[i].x)), id = (k: number) => String(STOPS[k].id).padStart(2, '0');
     const step = (s: Slot) => { s.t = s.tex ? (still ? 1 : damp(s.t, 1.02, 5, dt)) : 0; return Math.min(1, s.t); }, A = this.get(id(i)), B = this.get(id(i + 1)); if (i + 2 <= n) this.get(id(i + 2)); if (i > 0) this.get(id(i - 1));
-    // swap rather than redraw when the camera moves on by one
-    if (this.depth[1].at === i || this.depth[0].at === i + 1) this.depth.reverse(); this.survey(gl, w, 0, i); this.survey(gl, w, 1, i + 1); this.U.dA.value = this.depth[0].r.texture; this.U.dB.value = this.depth[1].r.texture;
-    const R = i >= n - 6 ? this.get('end') : undefined, r = R ? step(R) * (1 - span(eye.distanceTo(e[n]), 0.15, 1.2)) : 0;
-    this.U.vA.value = A.tex ?? this.blank; this.U.vB.value = B.tex ?? this.blank; this.U.vR.value = R?.tex ?? this.blank; this.U.eA.value.copy(e[i]); this.U.eB.value.copy(e[i + 1]); V.set(step(A), step(B), r, f); this.U.uK.value.set(1 - span(eye.distanceTo(e[i]), 0.03, 0.25), 1 - span(eye.distanceTo(e[i + 1]), 0.03, 0.25)); this.trim(7);
+    this.U.dA.value = this.survey(gl, w, i).texture; this.U.dB.value = this.survey(gl, w, i + 1).texture; // after the first visit this only looks them up
+    const R = this.get('end'), r = i >= n - 6 ? step(R) * (1 - span(eye.distanceTo(e[n]), 0.15, 1.2)) : 0;
+    this.U.vA.value = A.tex ?? this.blank; this.U.vB.value = B.tex ?? this.blank; this.U.vR.value = R.tex ?? this.blank; this.U.eA.value.copy(e[i]); this.U.eB.value.copy(e[i + 1]); V.set(step(A), step(B), r, f); this.U.uK.value.set(1 - span(eye.distanceTo(e[i]), 0.03, 0.25), 1 - span(eye.distanceTo(e[i + 1]), 0.03, 0.25)); this.trim(7);
   }
-  private trim(keep: number) { if (this.slots.size <= keep) return; for (const [k, s] of [...this.slots].sort((a, b) => a[1].used - b[1].used)) { if (this.slots.size <= keep || s.used >= this.frame - 1) break; (s.tex?.image as ImageBitmap | undefined)?.close?.(); s.tex?.dispose(); this.slots.delete(k); } }
-  dispose() { this.off = true; for (const s of this.slots.values()) s.tex?.dispose(); this.depth.forEach((d) => d.r.dispose()); this.blank.dispose(); }
+  private trim(keep: number) { if (this.slots.size <= keep) return; for (const [k, s] of [...this.slots].sort((a, b) => a[1].used - b[1].used)) { if (this.slots.size <= keep || s.used >= this.frame - 1) break; drop(s); this.slots.delete(k); } }
+  dispose() { this.off = true; this.slots.forEach(drop); this.depth.forEach((d) => d?.dispose()); this.blank.dispose(); }
 }
