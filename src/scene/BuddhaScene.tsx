@@ -90,13 +90,13 @@ function Stage({ world, onReady }: { world: World; onReady: () => void }) {
     U.uEx.value = o.ex; U.uMap.value = clamp(o.map * 1.6 - 0.6); U.uCloud.value = o.cloud; U.uT.value = director.t; if (!quality.still) wind.current += (director.chapter === 'sky' ? 0.02 : 0.03) * dt; U.uWind.value.set(wind.current, 0);
 
     cam.position.copy(o.eye); cam.quaternion.copy(o.aim);
-    const half = Math.tan(o.fov * Math.PI / 360), syFar = o.sy + (1 / o.wide - 1) * o.wide * Math.tan(o.el) / (2 * half); cam.fov = 2 * Math.atan(half / o.wide) * 180 / Math.PI; cam.aspect = W / H; cam.near = clamp(o.D * 0.05, 0.25, 60); cam.far = Math.max(520, o.D * 3.2); cam.setViewOffset(W, H, -o.sx * W, (o.wide === 1 ? o.sy : syFar) * H, W, H); cam.updateMatrixWorld();
-    cam2.fov = o.fov; cam2.aspect = cam.aspect; cam2.quaternion.copy(cam.quaternion); cam2.position.copy(o.eye).sub(o.P).divideScalar(o.S);
-    if (cabin.current && craftG.current) { cabin.current.visible = o.cabin; craftG.current.visible = o.model || (o.apron && o.gear === 1); cabin.current.scale.set(o.seat ? 1 : director.way, 1, o.seat ? director.pane.mirror : 1); cabin.current.position.x = o.seat ? director.pane.shift : 0; dim(cabin.current, o.seat ? 0.40 : 0.64); if (seal.current) { seal.current.visible = o.seat; seal.current.position.set(director.pane.x, 0.28, director.pane.z * 1.485); seal.current.scale.z = director.pane.z; } }
-    if (apron.current) { director.apron(o, apron.current.position); contact.uAt.value.set(-apron.current.position.x, -apron.current.position.z); contact.uYaw.value = o.yaw; contact.uOn.value = craftG.current?.visible ? clamp(1 + apron.current.position.y / 5) : 0; apron.current.visible = o.apron && apron.current.position.y > -6000; }
+    cam.fov = o.fov; cam.aspect = W / H; cam.near = clamp(o.D * 0.05, 0.25, 60); cam.far = Math.max(520, o.D * 3.2); cam.setViewOffset(W, H, -o.sx * W, o.sy * H, W, H); cam.updateMatrixWorld();
+    cam2.fov = cam.fov; cam2.aspect = cam.aspect; cam2.quaternion.copy(cam.quaternion); cam2.position.copy(o.eye).sub(o.P).divideScalar(o.S);
+    if (cabin.current && craftG.current) { cabin.current.visible = o.cabin; craftG.current.visible = !o.cabin || o.seat; cabin.current.scale.set(o.seat ? 1 : director.way, 1, o.seat ? director.pane.mirror : 1); cabin.current.position.x = o.seat ? director.pane.shift : 0; dim(cabin.current, o.seat ? 0.40 : 0.64); if (seal.current) { seal.current.visible = o.seat; seal.current.position.set(director.pane.x, 0.28, director.pane.z * 1.485); seal.current.scale.z = director.pane.z; } }
+    if (apron.current) { director.apron(o, apron.current.position); contact.uAt.value.set(-apron.current.position.x, -apron.current.position.z); contact.uYaw.value = o.yaw; contact.uOn.value = clamp(1 + apron.current.position.y / 5); apron.current.visible = o.apron && apron.current.position.y > -6000; }
     const reach = cam2.position.length(), onApron = !!apron.current?.visible; cam2.near = o.cabin ? 0.012 : onApron ? clamp(reach * 0.02, 0.08, 4) : Math.max(0.3, reach - 40); cam2.far = o.cabin ? 60 : onApron ? 9000 : reach + 60; cam2.setViewOffset(W, H, -o.sx * W, o.sy * H, W, H); cam2.updateMatrixWorld();
 
-    rig.current?.rotation.set(o.roll, o.yaw, o.pitch); plane.current?.ghost(!o.model); plane.current?.inside(o.seat); plane.current?.update({ time: director.t, throttle: o.throttle, gear: o.gear, landing: o.landing, dusk: director.dusk }, dt);
+    rig.current?.rotation.set(o.roll, o.yaw, o.pitch); plane.current?.inside(o.seat); plane.current?.update({ time: director.t, throttle: o.throttle, gear: o.gear, landing: o.landing, dusk: director.dusk }, dt);
     if (sun.current) { const c = U.uSunCol.value, m = Math.max(c.r, c.g, c.b); sun.current.color.copy(c).multiplyScalar(1 / m); sun.current.intensity = m * Math.PI * 0.80; sun.current.position.copy(U.uSunDir.value).multiplyScalar(70); }
     if (sky.current) { sky.current.color.copy(U.uAmb.value).multiplyScalar(1 / RADIANCE); sky.current.intensity = 0.16; }
     hangar.environmentIntensity = 0.62; (hangar.fog as THREE.FogExp2 | null)?.color.copy(U.uFog.value);
@@ -106,7 +106,7 @@ function Stage({ world, onReady }: { world: World; onReady: () => void }) {
     sky3d.draw(gl, cam, valley ? o.cloud * (1 - o.map) : o.clouds, valley ? 0.50 : o.cover, valley ? [3.1, 5.0] : o.band);
     world.view(o.D > 160, cam.position); if (!early) hud.frame(o, cam, dt);
     const ch = director.chapter; if (!early) world.views?.update(gl, world, cam.position, ch === 'view' || ch === 'craft' || (ch === 'cabin' && director.y > director.L.cabin + (director.L.everest - director.L.cabin) * 0.05), ch === 'arrive' && director.y > (director.L.arrive + director.L.cabin) / 2, dt, quality.still);
-    const near = o.show && (o.model || o.apron || o.cabin); if (post) { post.near.enabled = near; post.c.render(dt); } else { gl.autoClear = false; gl.clear(); gl.render(scene, cam); if (near) { gl.clearDepth(); gl.render(hangar, cam2); } }
+    if (post) { post.near.enabled = o.show; post.c.render(dt); } else { gl.autoClear = false; gl.clear(); gl.render(scene, cam); if (o.show) { gl.clearDepth(); gl.render(hangar, cam2); } }
     if (shown.current <= stops.length && shown.current++ === stops.length) { onReady(); document.body.classList.add('ready'); (window as { __ready?: boolean }).__ready = true; setTimeout(() => void world.loadRange(gl, () => { setGround(world.groundAt); const a = plane.current; if (a) setScreen(a.covers); warm.current = true; (window as { __range?: boolean }).__range = true; }), 600); }
   }, 1);
 

@@ -66,8 +66,7 @@ To use another ATR mesh, import it, name the moving parts as listed in `HERO` in
 
 - Flight times are from the Civil Aviation Authority of Nepal schedule for 15 April to 30 June 2026. Update them.
 - The paint follows the real fleet's colours and sweep. The dove emblem is Buddha Air's trademark and is not used anywhere. The tail and engines carry an original emblem instead: the skyline round Everest, worked out from the elevation data (`ridge_art` in `blender/build_atr72.py`). If Buddha Air supplies its official artwork, `paint_fin` and `paint_nac` in the same file are the places for it.
-- The aircraft is a picture in two places: `public/photos/aircraft.webp` on the opening page, and `public/photos/aircraft_front.webp` in the clouds, at the airport, in the Aircraft section and at take-off. `PICTURE` in `src/lib/director.ts` holds the camera position the second one was made from, so the ground and shadow match it; a new picture from another angle needs new numbers there. The 3D aircraft still casts the shadow, and is drawn only as the wing outside a cabin window and as the small aircraft on the map.
-- Get permission for both pictures: the photographer's, or Buddha Air's own picture, before the site goes public. To swap it, save another cut-out with a transparent background under the same names.
+- The aircraft on the opening page is a photograph (`public/photos/aircraft.webp`, and a small copy). Get the photographer's permission, or Buddha Air's own picture, before the site goes public. To swap it, save another cut-out with a transparent background under the same names.
 - Keep the credit lines in the footer. The elevation data licence requires them.
 
 ## Sources

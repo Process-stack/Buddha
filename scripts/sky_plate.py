@@ -10,7 +10,7 @@ with sync_playwright() as p:
     b = p.chromium.launch(args=['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
     for name, w, h, q, d in (('golden', 2880, 1260, 'high', 1), ('golden_tall', 430, 932, 'high', 2)):
         g = b.new_page(viewport={'width': w, 'height': h}, device_scale_factor=d); g.set_default_timeout(400000); g.goto(f'http://localhost:4173/?still&q={q}'); g.wait_for_function('window.__ready')
-        g.add_style_tag(content='header,main,.stops,#ship,#plate,#veil,#progress{visibility:hidden!important}.stops *{visibility:hidden!important}')
+        g.add_style_tag(content='header,main,.stops,#plate,#veil,#progress{visibility:hidden!important}.stops *{visibility:hidden!important}')
         g.evaluate("()=>{const o=s=>document.querySelector(s).getBoundingClientRect().top+scrollY,S=o('#sky-run');scrollTo({top:S+(o('#arrive')-S)*.66,behavior:'instant'})}"); g.wait_for_timeout(25000)
         im = Image.open(io.BytesIO(g.screenshot(timeout=400000))).convert('RGB'); im.save(os.path.join(OUT, name + '.webp'), quality=88, method=6); print(name, im.size, os.path.getsize(os.path.join(OUT, name + '.webp')) // 1024, 'KB', flush=True); g.close()
     b.close()

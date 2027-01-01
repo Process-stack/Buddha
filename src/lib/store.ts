@@ -17,6 +17,6 @@ export const goTo = (c: string) => {
   if (FLIGHTS[`${from}-${c}`]) setRoute(from, c); else if (FLIGHTS[`KTM-${c}`]) setRoute('KTM', c); else setRoute(c, 'KTM');
 };
 
-// Which part of the aircraft is being looked at.
+// Which part of the aircraft is being looked at, and how far it has been turned by hand.
 export type Part = 'all' | 'wing' | 'props' | 'cabin' | 'tail' | 'gear';
-export const craft = { part: 'all' as Part };
+export const craft = { part: 'all' as Part, turn: 0 };

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { PEAKS, RANGE, type Peak } from '../data/flights';
 import { wx, wz, type World } from '../scene/world';
-import { PICTURE, type Director, type Shot } from './director';
+import type { Director, Shot } from './director';
 import { clamp, damp, lerp, span } from './maths';
 import { quality } from './quality';
 import { CURVE, getSeat, groundVersion, sights } from './seat';
@@ -16,7 +16,7 @@ type Place = 'sky' | 'arrive' | 'cabin' | 'everest' | 'aircraft' | 'seat' | 'tak
 
 export class Hud {
   private peaks: Mark[]; private far: Mark[] = []; private seenKey = ''; private seenAt = [0, 0]; private seen = new Set<string>(); private base = 0; private m = new THREE.Vector3(); private pins: { el: HTMLElement; pos: THREE.Vector3 }[]; private v = new THREE.Vector3(); private now = '';
-  private e = { head: $('header'), big: $('#passing'), stage: $('#shade'), list: $('#peaks'), veil: $('#veil'), plate: $('#plate'), ship: $('#ship'), pic: $('#plate img'), bar: $('#progress i') };
+  private e = { head: $('header'), big: $('#passing'), stage: $('#shade'), list: $('#peaks'), veil: $('#veil'), plate: $('#plate'), pic: $('#plate img'), bar: $('#progress i') };
   private stops = [...document.querySelectorAll<HTMLElement>('[data-show]')].map((el) => ({ el, k: el.dataset.show!.split(' ').map(Number), c: el.dataset.in as Place }));
   constructor(private d: Director, private w: World) {
     this.peaks = PEAKS.map((p) => { const [lo, la, h] = w.summit(p.lon, p.lat), el = document.createElement('div'); el.className = 'peak' + (p.top ? ' top' : ''); el.innerHTML = `<b>${p.name}</b><span>${p.m} m</span>`; this.e.list.append(el); return { ...p, el, pos: new THREE.Vector3(wx(lo), h, wz(la)), a: 0 }; });
@@ -54,8 +54,7 @@ export class Hud {
   }
   private shade = 0;
   frame(o: Shot, cam: THREE.PerspectiveCamera, dt: number) {
-    const { d, v, e } = this, { W, H } = d.L, still = quality.still, n = d.narrow, p = d.ship; document.body.classList.toggle('on-map', d.mapOn > 0.9 && d.y < d.L.end - H * 0.35);
-    e.ship.style.visibility = p.a > 0.003 ? 'visible' : 'hidden'; if (p.a > 0.003) { e.ship.style.opacity = p.a.toFixed(3); e.ship.style.transform = `translate(${(p.x - PICTURE.ax).toFixed(2)}px,${(p.y - PICTURE.ay).toFixed(2)}px) rotate(${p.r.toFixed(3)}deg) scale(${p.s.toFixed(4)})`; }
+    const { d, v, e } = this, { W, H } = d.L, still = quality.still, n = d.narrow; document.body.classList.toggle('on-map', d.mapOn > 0.9 && d.y < d.L.end - H * 0.35);
     if (d.mapOn > 0.5) { $('#pins').style.transform = `translateY(${Math.max(0, scrollY - (d.L.end - H)).toFixed(1)}px)`; } // the map stays put while its section scrolls away
     if (d.mapOn > 0.5) for (const p of this.pins) { v.copy(p.pos).project(cam); p.el.style.transform = `translate(${((v.x + 1) / 2 * W).toFixed(1)}px,${((1 - v.y) / 2 * H).toFixed(1)}px)`; }
     if (d.chapter === 'seat') { const q = (d.y - d.L.seat + H * 0.5) / (d.L.takeoff - d.L.seat); this.window(o, cam, dt, span(q, 0.12, 0.2) * (1 - span(q, 0.82, 0.88))); } else if (this.seenKey) { this.seenKey = ''; this.far.forEach((k) => { k.a = 0; k.el.style.opacity = '0'; }); }
