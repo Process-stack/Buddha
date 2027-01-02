@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { ArrowDown, Menu, Volume2, VolumeX, X } from 'lucide-react';
+import { ArrowDown, ChevronDown, Menu, Volume2, VolumeX, X } from 'lucide-react';
 import { nice } from './data/flights';
 import { resolve, url } from './lib/assets';
 import { canPlay, setSound, soundOn, watchSound } from './lib/sound';
 import type { Route } from './data/flights';
+import { getSky, setChoice, suffix, watchSky, type Choice } from './lib/clock';
 
 export const LINKS = [['Start', '#top'], ['Cabin', '#cabin'], ['Everest', '#everest'], ['Aircraft', '#aircraft'], ['Your seat', '#seat'], ['Flight times', '#routes'], ['Contact', '#company']] as const;
 
@@ -37,9 +38,19 @@ export function Nav() {
   );
 }
 
+const CHOICES: [Choice, string][] = [['now', 'Nepal time now'], ['dawn', 'Sunrise'], ['day', 'Day'], ['dusk', 'Sunset'], ['night', 'Night']], SAY = { dawn: 'sunrise', day: 'daytime', dusk: 'sunset', night: 'night' };
+/** The time in Nepal, which sets the light on the whole site. Choosing another light shows the site as it looks then. */
+function Clock() {
+  const sky = useSyncExternalStore(watchSky, getSky);
+  return (
+    <label className="clock"><span>{sky.choice === 'now' ? <><b>{sky.time}</b> in Nepal, {SAY[sky.look]}</> : <>Showing <b>{SAY[sky.look]}</b></>}</span>
+      <ChevronDown size={16} aria-hidden="true" /><select aria-label="Light on the site" value={sky.choice} onChange={(e) => setChoice(e.target.value as Choice)}>{CHOICES.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>
+  );
+}
+
 /** The opening screen: a photograph of a Buddha Air ATR (public/photos) over a film of Everest at golden hour, rendered in Blender from the real terrain. Scrolling lifts it away into the 3D journey. */
 export function Hero({ route }: { route: Route }) {
-  const video = useRef<HTMLVideoElement>(null), copy = useRef<HTMLDivElement>(null), mist = useRef<HTMLDivElement>(null), still = matchMedia('(prefers-reduced-motion: reduce)').matches, [tall, setTall] = useState(() => matchMedia('(max-aspect-ratio: 4/5)').matches), film = tall ? 'hero_tall' : 'hero';
+  const video = useRef<HTMLVideoElement>(null), copy = useRef<HTMLDivElement>(null), mist = useRef<HTMLDivElement>(null), still = matchMedia('(prefers-reduced-motion: reduce)').matches, [tall, setTall] = useState(() => matchMedia('(max-aspect-ratio: 4/5)').matches), sky = useSyncExternalStore(watchSky, getSky), set = suffix(sky.look), film = `hero${set}${tall ? '_tall' : ''}`, photo = set === '_night' ? 'aircraft_night' : 'aircraft';
   useEffect(() => { const q = matchMedia('(max-aspect-ratio: 4/5)'), f = () => setTall(q.matches); q.addEventListener('change', f); return () => q.removeEventListener('change', f); }, []);
   useEffect(() => { // rest the film once it has scrolled away
     const v = video.current!, see = new IntersectionObserver(([e]) => { if (e.isIntersecting && !still) void v.play().catch(() => {}); else v.pause(); }); see.observe(v);
@@ -51,8 +62,9 @@ export function Hero({ route }: { route: Route }) {
     <section id="hero" className="relative z-[4] h-screen overflow-hidden text-white" aria-labelledby="hero-h">
       <video key={film} ref={video} className="absolute inset-0 h-full w-full object-cover" src={resolve(url(`/video/${film}.mp4`))} poster={resolve(url(`/video/${film}.webp`))} autoPlay={!still} muted loop playsInline preload="auto" aria-hidden="true" />
       <div className="dusk" aria-hidden="true" />
-      <img className="ship" src={resolve(url('/photos/aircraft.webp'))} srcSet={`${resolve(url('/photos/aircraft_s.webp'))} 1300w, ${resolve(url('/photos/aircraft.webp'))} 2600w`} sizes="(max-aspect-ratio: 4/5) 100vw, 62vw" width={2600} height={758} alt="A Buddha Air ATR 72 climbing away" fetchPriority="high" />
+      <img className="ship" src={resolve(url(`/photos/${photo}.webp`))} srcSet={`${resolve(url(`/photos/${photo}_s.webp`))} 1300w, ${resolve(url(`/photos/${photo}.webp`))} 2600w`} sizes="(max-aspect-ratio: 4/5) 100vw, 62vw" width={2600} height={758} alt="A Buddha Air ATR 72 climbing away" fetchPriority="high" />
       <div ref={mist} className="mist" aria-hidden="true" />
+      <Clock />
       <div ref={copy} className="words">
         <p className="since">Flying Nepal since 1997</p>
         <h1 id="hero-h">Mountains.<br />Included.</h1>

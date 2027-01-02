@@ -7,8 +7,9 @@ import { AIRPORTS, FLIGHTS } from '../data/flights';
 import { FILES, resolve, url, withDraco } from '../lib/assets';
 import { Director, RADIANCE } from '../lib/director';
 import { Hud } from '../lib/hud';
-import { clamp, ease } from '../lib/maths';
+import { clamp, ease, lerp } from '../lib/maths';
 import { Tap } from './tap';
+import { getSky, suffix } from '../lib/clock';
 import { Pace } from '../lib/pace';
 import { quality } from '../lib/quality';
 import { setGround, setScreen } from '../lib/seat';
@@ -18,7 +19,7 @@ import { AtrAircraft, type AircraftHandle } from './AtrAircraft';
 import { CABIN, Cabin, WindowSeal, dim } from './Cabin';
 import { buildClouds } from './clouds';
 import { HimalayaTerrain } from './HimalayaTerrain';
-import { GROUND, Tarmac, contact } from './Tarmac';
+import { GROUND, NightLights, Tarmac, contact } from './Tarmac';
 import type { World } from './world';
 
 /** Blender's "Medium High Contrast" look on top of AgX, which three.js does not have built in. */
@@ -50,7 +51,7 @@ function Routes({ director }: { director: Director }) {
 }
 
 /** Everything measured in metres: aircraft, apron, its lights and shadows. */
-function Hangar({ world, seal, cabin, craft, rig, plane, apron, sun, env }: { world: World; rig: React.RefObject<THREE.Group | null>; plane: React.RefObject<AircraftHandle | null>; apron: React.RefObject<THREE.Group | null>; sun: React.RefObject<THREE.DirectionalLight | null>; cabin: React.RefObject<THREE.Group | null>; seal: React.RefObject<THREE.Group | null>; craft: React.RefObject<THREE.Group | null>; env: React.RefObject<THREE.HemisphereLight | null> }) {
+function Hangar({ world, seal, cabin, craft, rig, plane, apron, sun, env, flood }: { flood: React.RefObject<THREE.PointLight | null>; world: World; rig: React.RefObject<THREE.Group | null>; plane: React.RefObject<AircraftHandle | null>; apron: React.RefObject<THREE.Group | null>; sun: React.RefObject<THREE.DirectionalLight | null>; cabin: React.RefObject<THREE.Group | null>; seal: React.RefObject<THREE.Group | null>; craft: React.RefObject<THREE.Group | null>; env: React.RefObject<THREE.HemisphereLight | null> }) {
   const target = useMemo(() => new THREE.Object3D(), []), size = quality.low ? 1024 : 2048;
   return (
     <>
@@ -64,7 +65,8 @@ function Hangar({ world, seal, cabin, craft, rig, plane, apron, sun, env }: { wo
         <group ref={cabin} visible={false}><Cabin /></group>
         <group ref={seal} visible={false}><WindowSeal /></group>
       </group>
-      <group ref={apron}><Tarmac /></group>
+      <group ref={apron}><Tarmac /><NightLights on={world.U.uNight} /></group>
+      <pointLight ref={flood} position={[13, 9, 17]} color="#ffe0b0" distance={70} decay={1.7} intensity={0} />
     </>
   );
 }
@@ -73,7 +75,7 @@ function Stage({ world, onReady }: { world: World; onReady: () => void }) {
   const sky3d = suspend(() => buildClouds(world), ['clouds', world]);
   const gl = useThree((s) => s.gl), scene = useThree((s) => s.scene), pace = useMemo(() => new Pace(gl.getContext() as WebGL2RenderingContext), [gl]), hangar = useMemo(() => new THREE.Scene(), []), director = useMemo(() => new Director(world), [world]), hud = useMemo(() => new Hud(director, world), [director, world]), tap = useMemo(() => new Tap(), []);
   const cam = useMemo(() => new THREE.PerspectiveCamera(30, 1, 1, 3000), []), cam2 = useMemo(() => new THREE.PerspectiveCamera(30, 1, 0.3, 6000), []), v = useMemo(() => new THREE.Vector3(), []);
-  const rig = useRef<THREE.Group>(null), plane = useRef<AircraftHandle>(null), apron = useRef<THREE.Group>(null), cabin = useRef<THREE.Group>(null), craftG = useRef<THREE.Group>(null), sun = useRef<THREE.DirectionalLight>(null), sky = useRef<THREE.HemisphereLight>(null), wind = useRef(0), shown = useRef(0), warm = useRef(false), seal = useRef<THREE.Group>(null), drawn = useRef(''), touched = useRef(0), owed = useRef(0);
+  const flood = useRef<THREE.PointLight>(null), rig = useRef<THREE.Group>(null), plane = useRef<AircraftHandle>(null), apron = useRef<THREE.Group>(null), cabin = useRef<THREE.Group>(null), craftG = useRef<THREE.Group>(null), sun = useRef<THREE.DirectionalLight>(null), sky = useRef<THREE.HemisphereLight>(null), wind = useRef(0), shown = useRef(0), warm = useRef(false), seal = useRef<THREE.Group>(null), drawn = useRef(''), touched = useRef(0), owed = useRef(0);
   useEffect(() => { const f = () => { touched.current = performance.now(); }, list = ['scroll', 'pointerdown', 'pointermove', 'keydown', 'wheel', 'input']; list.forEach((n) => addEventListener(n, f, { passive: true })); return () => list.forEach((n) => removeEventListener(n, f)); }, []);
 
   // Two scenes, one lens: mountains in kilometres first, then the aircraft in metres over them.
@@ -103,14 +105,14 @@ function Stage({ world, onReady }: { world: World; onReady: () => void }) {
     cam.position.copy(o.eye); cam.quaternion.copy(o.aim);
     cam.fov = o.fov; cam.aspect = W / H; cam.near = clamp(o.D * 0.05, 0.25, 60); cam.far = Math.max(520, o.D * 3.2); cam.setViewOffset(W, H, -o.sx * W, o.sy * H, W, H); cam.updateMatrixWorld();
     cam2.fov = cam.fov; cam2.aspect = cam.aspect; cam2.quaternion.copy(cam.quaternion); cam2.position.copy(o.eye).sub(o.P).divideScalar(o.S);
-    if (cabin.current && craftG.current) { cabin.current.visible = o.cabin; craftG.current.visible = !o.cabin || o.seat; cabin.current.scale.set(o.seat ? 1 : director.way, 1, o.seat ? director.pane.mirror : 1); cabin.current.position.x = o.seat ? director.pane.shift : 0; dim(cabin.current, o.seat ? 0.40 : 0.64); if (seal.current) { seal.current.visible = o.seat; seal.current.position.set(director.pane.x, 0.28, director.pane.z * 1.485); seal.current.scale.z = director.pane.z; } }
+    if (cabin.current && craftG.current) { cabin.current.visible = o.cabin; craftG.current.visible = !o.cabin || o.seat; cabin.current.scale.set(o.seat ? 1 : director.way, 1, o.seat ? director.pane.mirror : 1); cabin.current.position.x = o.seat ? director.pane.shift : 0; dim(cabin.current, lerp(o.seat ? 0.40 : 0.64, o.seat ? 0.085 : 0.38, Math.round(director.hour.night * 50) / 50)); if (seal.current) { seal.current.visible = o.seat; seal.current.position.set(director.pane.x, 0.28, director.pane.z * 1.485); seal.current.scale.z = director.pane.z; } }
     if (apron.current) { director.apron(o, apron.current.position); contact.uAt.value.set(-apron.current.position.x, -apron.current.position.z); contact.uYaw.value = o.yaw; contact.uOn.value = clamp(1 + apron.current.position.y / 5); apron.current.visible = o.apron && apron.current.position.y > -6000; }
     const reach = cam2.position.length(), onApron = !!apron.current?.visible; cam2.near = o.cabin ? 0.012 : onApron ? clamp(reach * 0.02, 0.08, 4) : Math.max(0.3, reach - 40); cam2.far = o.cabin ? 60 : onApron ? 9000 : reach + 60; cam2.setViewOffset(W, H, -o.sx * W, o.sy * H, W, H); cam2.updateMatrixWorld();
 
-    rig.current?.rotation.set(o.roll, o.yaw, o.pitch); plane.current?.inside(o.seat); plane.current?.update({ time: director.t, throttle: o.throttle, gear: o.gear, landing: o.landing, dusk: director.dusk }, dt);
+    rig.current?.rotation.set(o.roll, o.yaw, o.pitch); plane.current?.inside(o.seat); plane.current?.update({ time: director.t, throttle: o.throttle, gear: o.gear, landing: o.landing, dusk: director.dusk, night: director.hour.night }, dt);
     if (sun.current) { const c = U.uSunCol.value, m = Math.max(c.r, c.g, c.b); sun.current.color.copy(c).multiplyScalar(1 / m); sun.current.intensity = m * Math.PI * 0.80; sun.current.position.copy(U.uSunDir.value).multiplyScalar(70); }
     if (sky.current) { sky.current.color.copy(U.uAmb.value).multiplyScalar(1 / RADIANCE); sky.current.intensity = 0.16; }
-    hangar.environmentIntensity = 0.62; (hangar.fog as THREE.FogExp2 | null)?.color.copy(U.uFog.value);
+    const { gold, night } = director.hour; hangar.environmentIntensity = lerp(0.62, 0.13, night); contact.uLow.value = gold; if (flood.current) flood.current.intensity = night * (onApron && director.chapter !== 'takeoff' ? 300 : 0); (hangar.fog as THREE.FogExp2 | null)?.color.copy(U.uFog.value);
 
     pace.begin();
     // volume clouds for the big skies; the light version keeps flat sheets in the Everest valleys
@@ -123,7 +125,7 @@ function Stage({ world, onReady }: { world: World; onReady: () => void }) {
     if (shown.current <= stops.length && shown.current++ === stops.length) { onReady(); document.body.classList.add('ready'); (window as { __ready?: boolean }).__ready = true; setTimeout(() => void world.loadRange(gl, () => { setGround(world.groundAt); const a = plane.current; if (a) setScreen(a.covers); warm.current = true; (window as { __range?: boolean }).__range = true; }), 600); }
   }, 1);
 
-  return (<><Routes director={director} />{createPortal(<Hangar world={world} cabin={cabin} craft={craftG} rig={rig} seal={seal} plane={plane} apron={apron} sun={sun} env={sky} />, hangar)}</>);
+  return (<><Routes director={director} />{createPortal(<Hangar world={world} cabin={cabin} craft={craftG} rig={rig} seal={seal} plane={plane} apron={apron} sun={sun} env={sky} flood={flood} />, hangar)}</>);
 }
 
 /** The 3D picture. If the graphics chip drops it, a still takes its place while a lighter version starts up. */
@@ -137,7 +139,7 @@ export default function BuddhaScene() {
         <Suspense fallback={null}><HimalayaTerrain onReady={ready} /></Suspense>
         {world && <Suspense fallback={null}><Stage key={run} world={world} onReady={start} /></Suspense>}
       </Canvas>
-      <div id="rest" aria-hidden="true" style={{ backgroundImage: `url(${resolve(url('/sky/golden.webp'))})` }} />
+      <div id="rest" aria-hidden="true" style={{ backgroundImage: `url(${resolve(url(`/sky/golden${suffix(getSky().look)}.webp`))})` }} />
     </>
   );
 }

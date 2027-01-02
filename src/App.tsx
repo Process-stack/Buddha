@@ -2,6 +2,7 @@ import { Component, Suspense, lazy, useEffect, useMemo, useRef, useState, useSyn
 import { AIRPORTS, WORDS, directFrom, nice } from './data/flights';
 import { Hero, Nav } from './Hero';
 import { resolve, url } from './lib/assets';
+import { getSky, suffix, watchSky } from './lib/clock';
 import { ROWS, bestMoment, clockOf, gaze, getSeat, groundVersion, setSeat, sights, stretch, watchGround, watchSeat, type Seat as SeatT } from './lib/seat';
 import { craft, getRoute, goTo, setRoute, subscribe, type Part } from './lib/store';
 
@@ -142,13 +143,14 @@ function Seat() {
 export default function App() {
   const r = useRoute(), n = r.f.rows.length;
   useEffect(() => { if (location.hash) document.querySelector(location.hash)?.scrollIntoView(); }, []);
+  const set = suffix(useSyncExternalStore(watchSky, getSky).look);
   return (
     <>
       <a className="skip" href="#routes">Skip to flight times</a>
       <div className="backdrop"><Guard><Suspense fallback={null}><BuddhaScene /></Suspense></Guard></div>
       <p className="sr" aria-live="polite">{`${r.a.name} to ${r.b.name}, ${nice(r.f.minutes)}. Sit on the ${r.side}.`}</p>
       <Nav />
-      <picture id="plate" aria-hidden="true"><source media="(max-aspect-ratio: 1/1)" srcSet={resolve(url('/sky/golden_tall.webp'))} /><img src={resolve(url('/sky/golden.webp'))} alt="" /></picture>
+      <picture id="plate" aria-hidden="true"><source media="(max-aspect-ratio: 1/1)" srcSet={resolve(url(`/sky/golden${set}_tall.webp`))} /><img src={resolve(url(`/sky/golden${set}.webp`))} alt="" /></picture>
       <div id="veil" aria-hidden="true" />
       <div id="progress" aria-hidden="true"><i /></div>
       <main id="top">

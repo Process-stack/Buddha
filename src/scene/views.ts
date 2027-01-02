@@ -12,7 +12,7 @@ const TAN = { l: -0.66, r: 0.66, t: 0.14, b: -0.345 }; // the part of the view e
 
 /** Shader side. seen() returns the rendered colour in rgb, mountain (1) or sky (0) in a, and how far to trust it in `m`. */
 export const VIEWS = /* glsl */`
-  uniform sampler2D vA,vB,vR,dA,dB; uniform vec3 eA,eB; uniform vec2 uK; uniform vec4 uV; // trust in A, in B, in the wide view from the last point, and how far from A to B
+  uniform sampler2D vA,vB,vR,dA,dB; uniform vec3 eA,eB; uniform vec2 uK; uniform vec4 uPic; uniform vec4 uV; // trust in A, in B, in the wide view from the last point, and how far from A to B
   vec2 lonlat(vec3 d){ return vec2(atan(d.x,-d.z),asin(clamp(d.y/length(d),-1.,1.))); }
   float trust(sampler2D dep, vec3 d, bool sky){
     if(d.z>-.01) return 0.; vec2 a=lonlat(d), e=min(a-vec2(${SPAN[0].toFixed(5)},${SPAN[2].toFixed(5)}),vec2(${SPAN[1].toFixed(5)},${SPAN[3].toFixed(5)})-a); float c=smoothstep(0.,.05,e.x)*smoothstep(0.,.02,sky?1.:e.y); if(sky&&e.y<=0.) return 0.;
@@ -27,7 +27,7 @@ export const VIEWS = /* glsl */`
     if(uV.z>0.){ // rendered from this very spot, so it goes over the others
       vec3 d=p-eB; vec2 l=lonlat(d), lo=vec2(${END[0].toFixed(5)},${END[2].toFixed(5)}), hi=vec2(${END[1].toFixed(5)},${END[3].toFixed(5)}), e=min(l-lo,hi-l); float r=d.z>0.&&abs(l.x)>2.?0.:uV.z*smoothstep(0.,.05,e.x)*smoothstep(0.,.05,l.y-lo.y)*step(l.y,hi.y);
       if(r>0.){ vec4 k=texture2D(vR,vec2((l.x-lo.x)/(hi.x-lo.x),(hi.y-l.y)/(hi.y-lo.y))); float n=mix(m,1.,r); c=mix(c*m,k,r)/max(n,1e-4); m=n; } }
-    c.rgb*=1.2; return c; }
+    c.rgb=mix(vec3(dot(c.rgb,vec3(.25,.6,.15))),c.rgb,uPic.a)*uPic.rgb; return c; }
 `;
 
 /** A picture goes to the graphics chip in strips, one a frame, because sending it whole would hold up the scroll. */

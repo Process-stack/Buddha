@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useTexture } from '@react-three/drei';
 import * as THREE from 'three';
 import { url } from '../lib/assets';
@@ -6,7 +6,24 @@ import { url } from '../lib/assets';
 export const GROUND = -2.56; // metres below the aircraft's datum; the wheels rest here
 
 /** Soft contact shadow, ray traced in Blender from the parked aircraft. BuddhaScene keeps it under the wheels, and it thins out as they leave the ground. */
-export const contact = { uContact: { value: null as THREE.Texture | null }, uAt: { value: new THREE.Vector2() }, uYaw: { value: 0 }, uOn: { value: 1 } };
+export const contact = { uContact: { value: null as THREE.Texture | null }, uAt: { value: new THREE.Vector2() }, uYaw: { value: 0 }, uOn: { value: 1 }, /** how low and warm the sun is */ uLow: { value: 1 } };
+
+/** Night lights on the ground: white along the runway edges, green where it begins, and a lamp mast by the stand. */
+export function NightLights({ on }: { on: { value: number } }) {
+  const kit = useMemo(() => {
+    const at: number[] = [], col: number[] = [], put = (x: number, z: number, c: [number, number, number]) => { at.push(x, GROUND + 0.35, z); col.push(...c); };
+    for (let x = 130; x <= 1730; x += 60) for (const z of [-22.4, 22.4]) put(x, z, x > 1400 ? [1, 0.62, 0.18] : [1, 0.86, 0.62]); for (let z = -19; z <= 19; z += 3.8) put(118, z, [0.1, 1, 0.35]);
+    for (let x = -96; x <= 96; x += 16) put(x, 26, [0.16, 0.34, 1]); // blue along the taxiway
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    const m = new THREE.ShaderMaterial({ uniforms: { uOn: on, uH: { value: 800 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexColors: true,
+      vertexShader: 'varying vec3 c; uniform float uH; void main(){ c=color; vec4 p=modelViewMatrix*vec4(position,1.); gl_Position=projectionMatrix*p; gl_PointSize=clamp(uH*projectionMatrix[1][1]*1.5/-p.z,4.5,60.); }',
+      fragmentShader: 'varying vec3 c; uniform float uOn; void main(){ float r=length(gl_PointCoord-.5)*2.; float a=exp(-r*r*16.)*3.2+exp(-r*3.4)*.34*(1.-smoothstep(.6,1.,r)); gl_FragColor=vec4(c*a*uOn,1.); }' });
+    return { g, m };
+  }, [on]);
+  useEffect(() => () => { kit.g.dispose(); kit.m.dispose(); }, [kit]);
+  return <points geometry={kit.g} material={kit.m} frustumCulled={false} renderOrder={5} onBeforeRender={(gl) => { kit.m.uniforms.uH.value = gl.getDrawingBufferSize(VP).y / 2; }} />;
+}
+const VP = new THREE.Vector2();
 
 /** Concrete apron that turns to grass and then fades into the valley. Lives in the aircraft's scene, in metres. */
 export function Tarmac() {
@@ -19,7 +36,7 @@ export function Tarmac() {
       Object.assign(s.uniforms, contact);
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vG;').replace('#include <uv_vertex>', '#include <uv_vertex>\nvG = position.xz;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec2 vG; uniform sampler2D uContact; uniform vec2 uAt; uniform float uYaw,uOn;
+        varying vec2 vG; uniform sampler2D uContact; uniform vec2 uAt; uniform float uYaw,uOn,uLow;
         float h2(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
         float vn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+1.),f.x),f.y); }
         float line(float d,float w,float aa){ return 1.-smoothstep(w-aa,w+aa,abs(d)); }`)
@@ -59,7 +76,7 @@ export function Tarmac() {
         .replace('#include <aomap_fragment>', `
         vec2 cq=vG-uAt; float cc=cos(uYaw),cs=sin(uYaw); cq=vec2(cc*cq.x-cs*cq.y,cs*cq.x+cc*cq.y); vec2 cu=vec2((cq.x+1.)/44.+.5,.5-cq.y/36.);
         float sky=all(greaterThan(cu,vec2(0.)))&&all(lessThan(cu,vec2(1.)))?texture2D(uContact,cu).r:1.; sky=mix(1.,sky*sky,uOn);
-        reflectedLight.indirectDiffuse*=sky; reflectedLight.indirectSpecular*=sky*mix(vec3(1.36,.96,.94),vec3(1.),edge); // the low sun in the wet ground
+        reflectedLight.indirectDiffuse*=sky; reflectedLight.indirectSpecular*=sky*mix(mix(vec3(1.),vec3(1.36,.96,.94),uLow),vec3(1.),edge); // the low sun in the wet ground
         reflectedLight.directDiffuse*=mix(1.,sky,.45);`)
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=mix(mix(roughnessFactor*mix(.66,.84,macro),.30,wet*.85),1.,edge);')
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal=normalize(mix(normal,nonPerturbedNormal,max(wet*.55,smoothstep(20.,120.,R))));');

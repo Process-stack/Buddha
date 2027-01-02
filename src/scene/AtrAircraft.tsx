@@ -16,6 +16,8 @@ export interface AircraftState {
   landing: number;
   /** How bright lamps and cabin should read: 1 at dusk, lower in full daylight. */
   dusk: number;
+  /** 1 at night, when the cabin lights show through the windows. */
+  night: number;
 }
 export interface AircraftHandle { update(s: AircraftState, dt: number): void; /** Seen from a seat inside: only the wing, engines and propellers are left. */ inside(on: boolean): void; /** Does the wing or an engine cover this direction from this seat? */ covers: Screen }
 
@@ -68,7 +70,9 @@ export const AtrAircraft = forwardRef<AircraftHandle, { sun: THREE.Vector3; sunC
     });
     const lamp = (n: string) => { const l = meshes(get(n)).map((m) => { m.material = m.material.clone(); m.castShadow = false; return m.material; }); return (power: number) => l.forEach((m) => { m.emissiveIntensity = power; }); };
     const gear = (['Gear_Front', 'Gear_Left', 'Gear_Right'] as const).map((n) => { const o = get(n)!; return { o, base: o.quaternion.clone() }; });
-    const glass = meshes(get('Cabin_Glass')).map((m) => m.material);
+    const glass = meshes(get('Cabin_Glass')).map((m) => { // only the cabin windows light up; pilots keep the flight deck dark
+      const g = m.material; g.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vAlong;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAlong=position.x;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vAlong;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance*=step(vAlong,8.5)*(.72+.28*sin(floor((6.94-vAlong)/.5444+.5)*2.4));'); }; g.needsUpdate = true; return g;
+    });
     // the wing and engines on their own, for looking at them from inside the cabin
     const body = meshes(get('Airframe')), wings = body.map((m) => {
       const g = m.geometry, p = g.attributes.position, i = g.index!, keep: number[] = []; for (let k = 0; k < i.count; k += 3) { const a = i.getX(k), b = i.getX(k + 1), c = i.getX(k + 2), far = (q: number) => Math.abs(p.getZ(q)) > 1.52 && p.getX(q) > -6; if (far(a) && far(b) && far(c)) keep.push(a, b, c); }
@@ -88,7 +92,7 @@ export const AtrAircraft = forwardRef<AircraftHandle, { sun: THREE.Vector3; sunC
   useImperativeHandle(ref, () => ({
     covers: (eye, dir) => { const w = kit.wings[0]; if (!w) return false; kit.wings.forEach((m) => m.updateWorldMatrix(true, false)); RAY.set(VA.set(...eye).applyMatrix4(w.matrixWorld), VB.set(...dir).transformDirection(w.matrixWorld)); RAY.far = 16; kit.wings.forEach((m) => { m.visible = true; }); const hit = RAY.intersectObjects(kit.wings, false).length > 0; kit.wings.forEach((m) => { m.visible = within.current; }); return hit; },
     inside(on) { within.current = on; for (const m of kit.hull) m.visible = !on; for (const m of kit.wings) m.visible = on; if (panes.current) panes.current.visible = !on; if (on && beams.current) beams.current.visible = false; },
-    update({ time, throttle, gear, landing, dusk }, dt) {
+    update({ time, throttle, gear, landing, dusk, night }, dt) {
       // stage one: crisp blades at idle. Stage two: the blurred disc as power comes up.
       const rps = quality.still ? 0 : 0.55 + throttle * 15; spin.current = (spin.current + rps * dt * Math.PI * 2) % (Math.PI * 2);
       const disc = ease(span(throttle, 0.12, 0.55)), solid = 1 - ease(span(throttle, 0.22, 0.7));
@@ -101,7 +105,7 @@ export const AtrAircraft = forwardRef<AircraftHandle, { sun: THREE.Vector3; sunC
       const b = flash(1.15, 0, 0.17), l = 0.45 + 0.55 * dusk;
       kit.red(11 * l); kit.green(9 * l); kit.beacon(0.25 + 30 * b * l); kit.belly(0.25 + 30 * flash(1.15, 0.56, 0.17) * l); kit.strobe(0.1 + 34 * Math.max(flash(1.4, 0.3, 0.05), flash(1.4, 0.18, 0.05)) * l); kit.lamps(0.4 + landing * 16);
       if (wash.current) wash.current.intensity = b * 26 * l * dusk;
-      for (const m of kit.glass) m.emissiveIntensity = 0.02 + 0.03 * dusk;
+      for (const m of kit.glass) m.emissiveIntensity = 0.02 + 0.03 * dusk + 1.0 * night; panes.current?.traverse((m) => { if (m.name === 'pane') ((m as THREE.Mesh).material as THREE.MeshPhysicalMaterial).emissiveIntensity = 0.008 + 0.36 * night; });
       cone.uniforms.uOn.value = landing * (0.35 + 0.65 * dusk); if (beams.current) beams.current.visible = landing > 0.01 && !quality.low && !within.current;
       if (pool.current) pool.current.intensity = landing * 420 * dusk;
       // gear folds away: nose leg forwards, main legs in towards the fuselage
@@ -137,7 +141,7 @@ export function WindowFrame({ side }: { side: 1 | -1 }) {
     <group position={[SKIN_WIN, 0.18, side * 1.431]} rotation={[side > 0 ? -0.152 : 0.152, side > 0 ? 0 : Math.PI, 0]}>
       <mesh geometry={kit.rim}><meshPhysicalMaterial color="#e9ebee" roughness={0.3} clearcoat={0.6} clearcoatRoughness={0.12} /></mesh>
       <mesh geometry={kit.seal}><meshStandardMaterial color="#17181b" roughness={0.6} /></mesh>
-      <mesh geometry={kit.pane} position-z={0.004}><meshPhysicalMaterial color="#15191f" roughness={0.05} emissive="#ffdcb4" emissiveIntensity={0.008} /></mesh>
+      <mesh name="pane" geometry={kit.pane} position-z={0.004}><meshPhysicalMaterial color="#15191f" roughness={0.05} emissive="#ffdcb4" emissiveIntensity={0.008} /></mesh>
     </group>
   );
 }

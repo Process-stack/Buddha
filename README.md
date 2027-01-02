@@ -26,6 +26,7 @@ Add `?q=low` or `?q=high` to the address to force the light or full version. Pho
 | How long each stop lasts | the heights under "the journey" in `src/styles.css` |
 | Renderer, bloom, vignette, tone mapping | `src/scene/BuddhaScene.tsx` |
 | Propellers, lamps, landing gear | `src/scene/AtrAircraft.tsx` |
+| Time of day: the clock in Nepal and the height of the sun over Kathmandu | `src/lib/clock.ts`; the light in each scene is `MOODS` in `src/lib/director.ts`. Add `?time=21:30` or `?time=night` to the address to see another time |
 | Tapping the plane: dots, and which part is under a finger | `src/scene/tap.ts`; the facts are `PARTS` in `src/App.tsx`; where the camera goes is `PARTS` in `src/lib/director.ts` |
 | Sound: propellers, cabin and wind, made in the browser with no audio files | `src/lib/sound.ts` (`mixAt` sets what is heard where) |
 | Smooth scrolling: how many pixels to draw | `src/lib/pace.ts` (add `?px=2` to the address to hold 2 million) |
@@ -80,3 +81,11 @@ To use another ATR mesh, import it, name the moving parts as listed in `HERO` in
 - Elevation: Copernicus DEM. Ground colour: NASA Blue Marble. Both resampled from grids in the public repository `aayushpoudel877-collab/hulaki`. West and east of Everest: NASA SRTM v2.1, public domain, from USGS.
 - Boundary: nepal-geojson (MIT). three.js, React Three Fiber, drei (MIT), postprocessing (Zlib). Tailwind CSS (MIT), Lucide (ISC). Type: Inter, Playfair Display and Anek by Ek Type (all OFL).
 - Rock and snow photographs: Poly Haven (CC0).
+
+## Pictures for each light
+
+The opening film and the sky pictures come in three sets: sunrise and sunset (`hero.mp4`, `golden.webp`), day (`_day`) and night (`_night`).
+
+    python blender/compose_hero.py --look day        (or night)
+    python scripts/sky_plate.py day                  (or dawn, night)
+    python scripts/night_photo.py                    (the aircraft photograph by moonlight, with its windows lit)

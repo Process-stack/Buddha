@@ -87,9 +87,9 @@ export const SAMPLE = /* glsl */`
   vec4 land(vec2 p){ vec4 a=texture2D(tN,uvIn(bN,p)); float m=inF(p); return m>0.?mix(a,texture2D(tF,uvIn(bF,p)),m):a; }
 `;
 export const AIR = /* glsl */`
-  uniform vec3 uSunDir,uSunCol,uZenith,uHorizon,uFog,uGlow; uniform float uFogD,uFogH,uEx;
+  uniform vec3 uSunDir,uSunCol,uZenith,uHorizon,uFog,uGlow,uMid; uniform float uFogD,uFogH,uEx;
   vec3 skyCol(vec3 d){
-    float y=max(d.y,0.); vec3 c=mix(uHorizon,uHorizon*.22+vec3(.40,.55,.80)*.62,smoothstep(0.,.13,y)); c=mix(c,uZenith,1.-exp(-max(y-.035,0.)*5.5));
+    float y=max(d.y,0.); vec3 c=mix(uHorizon,uHorizon*.22+uMid,smoothstep(0.,.13,y)); c=mix(c,uZenith,1.-exp(-max(y-.035,0.)*5.5));
     float s=max(dot(d,uSunDir),0.); float low=exp(-y*11.);
     c+=uGlow*(pow(s,4.)*.35*low+pow(s,28.)*.45+pow(s,700.)*1.1+smoothstep(.99982,.99992,s)*26.);
     return mix(c,uFog+uGlow*pow(s,4.)*.3,smoothstep(.02,-.06,d.y)*.9);
@@ -126,7 +126,7 @@ export async function buildWorld({ low = false } = {}) {
     tN: { value: await heightTexture(hN, T.nepal) }, tF: { value: fine.annapurna.t }, bN: { value: bN }, bF: { value: fine.annapurna.b }, tC: { value: fine.annapurna.c }, tS: { value: fine.annapurna.f },
     tG: { value: ground }, tB: { value: borderTexture(T.nepal.bbox) }, tZ: { value: noise },
     uSunDir: { value: new THREE.Vector3(1, 0.3, 0.4).normalize() }, uSunCol: { value: new THREE.Color() }, uZenith: { value: new THREE.Color() }, uHorizon: { value: new THREE.Color() },
-    uFog: { value: new THREE.Color() }, uGlow: { value: new THREE.Color() }, uAmb: { value: new THREE.Color() },
+    uFog: { value: new THREE.Color() }, uGlow: { value: new THREE.Color() }, uAmb: { value: new THREE.Color() }, uMid: { value: new THREE.Color() }, uNight: { value: 0 }, uPic: { value: new THREE.Vector4(1.2, 1.2, 1.2, 1) },
     uFogD: { value: 0.01 }, uFogH: { value: 1.6 }, uEx: { value: 1.6 }, uShade: { value: new THREE.Vector2(0, 1) }, uMap: { value: 0 }, uT: { value: 0 }, uCloud: { value: 1 }, uHole: { value: 0 }, uWind: { value: new THREE.Vector2() },
   };
   const views = low ? null : new Views(everestPath(), EVEREST_EX), pics = views ? VIEWS : ''; if (views) Object.assign(U, views.U); // the light version keeps the live mountains
@@ -136,7 +136,12 @@ export async function buildWorld({ low = false } = {}) {
   const skyMat = new THREE.ShaderMaterial({
     uniforms: U, side: THREE.BackSide, depthTest: false, depthWrite: false,
     vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*position*100.,1.);}',
-    fragmentShader: `varying vec3 d;${AIR}${pics} void main(){vec3 col=skyCol(normalize(d));
+    fragmentShader: `varying vec3 d;${AIR}${pics} uniform float uNight,uT;
+      vec3 h3(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.xxy+p.yxx)*p.zyx); }
+      float stars(vec3 v,float n,float few){ vec3 c=floor(v*n-.5); float s=0.; // one possible star in each small cell of space
+        for(int i=0;i<8;i++){ vec3 k=c+vec3(i&1,(i>>1)&1,(i>>2)&1), h=h3(k); if(h.z<few) continue; vec3 q=normalize(k+.25+.5*h)-v; float r=length(q)*n; float m=pow((h.z-few)/(1.-few),5.); s+=(.16+1.1*m)*(1.-smoothstep(.02,.05+.05*m,r))*(.86+.14*sin(uT*(1.+3.*h.x)+h.y*40.)); }
+        return s; }
+      void main(){vec3 v=normalize(d), col=skyCol(v); if(uNight>.01&&v.y>0.) col+=vec3(.84,.92,1.)*.36*uNight*smoothstep(.0,.16,v.y)*(stars(v,95.,.55)+.5*stars(v,170.,.5));
       ${views ? 'if(uV.x+uV.y+uV.z>0.){ float m; vec4 k=seen(cameraPosition+normalize(d)*42.,true,m); col=mix(col,k.rgb,k.a*m); }' : ''}
       gl_FragColor=vec4(col,1.);
       #include <tonemapping_fragment>
@@ -159,7 +164,8 @@ export async function buildWorld({ low = false } = {}) {
         #endif
         gl_Position=projectionMatrix*viewMatrix*w; }`,
     fragmentShader: `varying vec3 vP; varying vec4 vL; ${SAMPLE} ${AIR} ${pics}
-      uniform sampler2D tG,tB,tZ,tC,tS; uniform vec3 uAmb; uniform vec2 uShade; uniform float uMap,uHole;
+      uniform sampler2D tG,tB,tZ,tC,tS; uniform vec3 uAmb; uniform vec2 uShade; uniform float uMap,uHole,uNight;
+      float h21(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
       void main(){
         #ifdef HOLE
           if(uHole>.5){ vec2 q=uvIn(bF,vP.xz), i=min(q,1.-q)*(bF.zw-bF.xy); if(min(i.x,i.y)>5.) discard; }
@@ -207,6 +213,9 @@ export async function buildWorld({ low = false } = {}) {
         vec3 pale=mix(vec3(dot(col,vec3(.33))),uFog,.8);
         col=mix(col,mix(pale,col*1.12,inside),uMap);
         col=mix(col,vec3(1.),b.g*uMap*.85);
+        if(uNight>.01&&uMap<.5&&L.x<2.1){ // villages and towns: small warm lights on gentle ground, more of them low in the valleys
+          float flat1=(1.-smoothstep(.10,.42,slope))*(1.-smoothstep(1.3,2.1,L.x)), crowd=smoothstep(.50,.78,z1.g*.6+z2.r*.4)*flat1; vec2 g1=vP.xz/.11, c1=floor(g1); float r1=h21(c1), px=dist*.0009/.11; vec2 at=vec2(h21(c1+7.3),h21(c1+3.9))*.6+.2;
+          float dot1=step(1.-.55*crowd-.012*flat1,r1)*(1.-smoothstep(.05+px*.4,.10+px*1.3,length(fract(g1)-at)))/(1.+px*px*14.); col+=vec3(1.,.66,.32)*uNight*(dot1*.62+crowd*.012); }
         col=air(col,vP,cameraPosition);
         vec2 e=min(uvn,1.-uvn)*(bN.zw-bN.xy); float edge=smoothstep(0.,60.,min(e.x,e.y));
         col=mix(uFog,col,edge);
