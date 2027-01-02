@@ -11,6 +11,7 @@ const DOTS: Record<Spot, { at: [number, number, number]; out: [number, number, n
 };
 /** Long round bodies: along x from a to b, centred on y and z. */
 const TUBES = [{ a: -13.5, b: 12.2, y: 0, z: 0, r: 1.36 }, { a: -1.1, b: 3.3, y: 1.0, z: 4.05, r: 0.62 }, { a: -1.1, b: 3.3, y: 1.0, z: -4.05, r: 0.62 }];
+const HIDERS = [{ ...TUBES[0], b: 8.6 }, TUBES[1], TUBES[2]]; // what can stand in front of a dot: the nose is left out because it tapers
 /** Flat ones, as boxes: [part, low corner, high corner]. */
 const SLABS: [Spot, THREE.Box3][] = ([['wing', [-1.4, 1.35, -13.5], [1.4, 1.85, 13.5]], ['tail', [-14.95, 1.3, -0.16], [-10.0, 5.1, 0.16]], ['tail', [-14.7, 4.4, -3.7], [-12.5, 4.75, 3.7]], ['gear', [-3.3, -1.5, -1.85], [3.0, -0.6, 1.85]], ['gear', [-1.5, -2.6, -2.4], [0.3, -1.4, 2.4]], ['gear', [9.9, -2.6, -0.4], [10.8, -1.1, 0.4]], ['props', [3.1, -0.95, 2.08], [3.75, 3.0, 6.02]], ['props', [3.1, -0.95, -6.02], [3.75, 3.0, -2.08]]] as [Spot, number[], number[]][]).map(([p, a, b]) => [p, new THREE.Box3(new THREE.Vector3(...a), new THREE.Vector3(...b))]);
 
@@ -29,7 +30,7 @@ export class Tap {
     rig.updateWorldMatrix(true, false); inv.copy(rig.matrixWorld).invert(); eye.copy(cam.position).applyMatrix4(inv);
     for (const d of this.dots) {
       const s = DOTS[d.k], m = s.left || eye.z >= 0 ? 1 : -1; q.set(s.at[0], s.at[1], s.at[2] * m); n.set(s.out[0], s.out[1], s.out[2] * m); v.copy(q).sub(eye); const far = v.length(); v.divideScalar(far);
-      let seen = -n.dot(v) > 0.12; if (seen) { ray.set(eye, v); seen = !TUBES.some((t) => tube(t) < far - 0.35) && (d.k === 'wing' || !ray.intersectBox(SLABS[0][1], n) || n.distanceTo(eye) > far - 0.35); }
+      let seen = -n.dot(v) > 0.12; if (seen) { ray.set(eye, v); seen = !HIDERS.some((t) => tube(t) < far - 0.35) && (d.k === 'wing' || !ray.intersectBox(SLABS[0][1], n) || n.distanceTo(eye) > far - 0.35); }
       v.copy(q).applyMatrix4(rig.matrixWorld).project(cam); const x = (v.x + 1) / 2 * W, y = (1 - v.y) / 2 * H; seen &&= v.z < 1 && x > 16 && x < W - 16 && y > 84 && y < H * 0.9;
       const goal = seen ? on : 0; d.a = still ? goal : d.a + (goal - d.a) * (1 - Math.exp(-dt * 9)); d.el.style.visibility = d.a > 0.03 ? 'visible' : 'hidden'; d.el.style.opacity = d.a.toFixed(2); d.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`;
     }
