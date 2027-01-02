@@ -6,7 +6,7 @@ import { url } from '../lib/assets';
 export const GROUND = -2.56; // metres below the aircraft's datum; the wheels rest here
 
 /** Soft contact shadow, ray traced in Blender from the parked aircraft. BuddhaScene keeps it under the wheels, and it thins out as they leave the ground. */
-export const contact = { uContact: { value: null as THREE.Texture | null }, uAt: { value: new THREE.Vector2() }, uYaw: { value: 0 }, uOn: { value: 1 }, /** how low and warm the sun is */ uLow: { value: 1 } };
+export const contact = { uContact: { value: null as THREE.Texture | null }, uAt: { value: new THREE.Vector2() }, uYaw: { value: 0 }, uOn: { value: 1 }, /** how low and warm the sun is */ uLow: { value: 1 }, /** how much rain is falling */ uRain: { value: 0 }, /** 1 when cloud hides a daytime sun */ uDull: { value: 0 } };
 
 /** Night lights on the ground: white along the runway edges, green where it begins, and a lamp mast by the stand. */
 export function NightLights({ on }: { on: { value: number } }) {
@@ -36,7 +36,7 @@ export function Tarmac() {
       Object.assign(s.uniforms, contact);
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vG;').replace('#include <uv_vertex>', '#include <uv_vertex>\nvG = position.xz;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec2 vG; uniform sampler2D uContact; uniform vec2 uAt; uniform float uYaw,uOn,uLow;
+        varying vec2 vG; uniform sampler2D uContact; uniform vec2 uAt; uniform float uYaw,uOn,uLow,uRain,uDull;
         float h2(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
         float vn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+1.),f.x),f.y); }
         float line(float d,float w,float aa){ return 1.-smoothstep(w-aa,w+aa,abs(d)); }`)
@@ -46,7 +46,7 @@ export function Tarmac() {
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.125,.123,.118),smoothstep(.03,.14,px)); // no tiling pattern from the air
         diffuseColor.rgb*=mix(.74,1.12,macro);
         // after rain: dark slate, with shallow water standing in the low spots
-        float low=vn(vG*.085+3.)*.55+vn(vG*.23+11.)*.3+vn(vG*.9)*.15, wet=smoothstep(.34,.78,low)*(1.-smoothstep(60.,240.,R)*.5);
+        float low=vn(vG*.085+3.)*.55+vn(vG*.23+11.)*.3+vn(vG*.9)*.15, wet=smoothstep(.34,.78,low)*(1.-smoothstep(60.,240.,R)*.5); wet=mix(wet,1.,uRain*.72);
         diffuseColor.rgb*=mix(vec3(.50,.53,.62),vec3(.26,.28,.35),wet);
         // taxi line: yellow on a worn dark edge
         float bend=vG.y;
@@ -76,9 +76,9 @@ export function Tarmac() {
         .replace('#include <aomap_fragment>', `
         vec2 cq=vG-uAt; float cc=cos(uYaw),cs=sin(uYaw); cq=vec2(cc*cq.x-cs*cq.y,cs*cq.x+cc*cq.y); vec2 cu=vec2((cq.x+1.)/44.+.5,.5-cq.y/36.);
         float sky=all(greaterThan(cu,vec2(0.)))&&all(lessThan(cu,vec2(1.)))?texture2D(uContact,cu).r:1.; sky=mix(1.,sky*sky,uOn);
-        reflectedLight.indirectDiffuse*=sky; reflectedLight.indirectSpecular*=sky*mix(mix(vec3(1.),vec3(1.36,.96,.94),uLow),vec3(1.),edge); // the low sun in the wet ground
+        reflectedLight.indirectDiffuse*=sky; reflectedLight.indirectSpecular*=sky*mix(mix(vec3(1.),vec3(1.36,.96,.94),uLow),vec3(1.),edge)*(1.-max(uRain*.5,uDull*.6)); reflectedLight.directSpecular*=1.-.85*uDull; // the low sun in the wet ground
         reflectedLight.directDiffuse*=mix(1.,sky,.45);`)
-        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=mix(mix(roughnessFactor*mix(.66,.84,macro),.30,wet*.85),1.,edge);')
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=mix(mix(roughnessFactor*mix(.66,.84,macro),mix(.30,.44,uRain),wet*.85),1.,edge);')
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal=normalize(mix(normal,nonPerturbedNormal,max(wet*.55,smoothstep(20.,120.,R))));');
     };
     return m;

@@ -1,6 +1,7 @@
 import { Component, Suspense, lazy, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AIRPORTS, WORDS, directFrom, nice } from './data/flights';
 import { Hero, Nav } from './Hero';
+import { Rain } from './Rain';
 import { resolve, url } from './lib/assets';
 import { getSky, suffix, watchSky } from './lib/clock';
 import { ROWS, bestMoment, clockOf, gaze, getSeat, groundVersion, setSeat, sights, stretch, watchGround, watchSeat, type Seat as SeatT } from './lib/seat';
@@ -152,6 +153,7 @@ export default function App() {
       <Nav />
       <picture id="plate" aria-hidden="true"><source media="(max-aspect-ratio: 1/1)" srcSet={resolve(url(`/sky/golden${set}_tall.webp`))} /><img src={resolve(url(`/sky/golden${set}.webp`))} alt="" /></picture>
       <div id="veil" aria-hidden="true" />
+      <Rain />
       <div id="progress" aria-hidden="true"><i /></div>
       <main id="top">
         <Hero route={r} />
@@ -211,7 +213,8 @@ export default function App() {
           <footer>
             <p>Concept design by Process Shrestha, <a href="mailto:sucprostha@gmail.com">sucprostha@gmail.com</a>. This is not the official Buddha Air website.</p>
             <p>Mountains: contains modified Copernicus DEM data, © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018, provided under COPERNICUS by the European Union and ESA; all rights reserved. SRTM elevation: NASA/USGS. Ground colour: NASA Blue Marble. Vertical scale is exaggerated.</p>
-            <p>Seat views are worked out from the same elevation data, with flying heights we have assumed. They leave out weather, and rows can differ between aircraft.</p>
+            <p>Seat views are worked out from the same elevation data, with flying heights we have assumed. They leave out cloud and rain, and rows can differ between aircraft.</p>
+            <p>Weather in Kathmandu: <a href="https://open-meteo.com/">Open-Meteo</a>, CC BY 4.0. It comes from weather models, so it can differ from the sky outside.</p>
           </footer>
         </section>
       </main>

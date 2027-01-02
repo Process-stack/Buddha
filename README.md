@@ -27,6 +27,7 @@ Add `?q=low` or `?q=high` to the address to force the light or full version. Pho
 | Renderer, bloom, vignette, tone mapping | `src/scene/BuddhaScene.tsx` |
 | Propellers, lamps, landing gear | `src/scene/AtrAircraft.tsx` |
 | Time of day: the clock in Nepal and the height of the sun over Kathmandu | `src/lib/clock.ts`; the light in each scene is `MOODS` in `src/lib/director.ts`. Add `?time=21:30` or `?time=night` to the address to see another time |
+| Weather: Kathmandu now, from [Open-Meteo](https://open-meteo.com/) (CC BY 4.0), asked for every 15 minutes | `src/lib/weather.ts`; how much of it reaches each scene is `UNDER` in `src/lib/director.ts`, and falling rain and snow are in `src/Rain.tsx`. Add `?weather=clear`, `cloudy`, `rain`, `fog` or `snow` to the address to preview. With no internet the site keeps fair weather. The free service is for non-commercial use only, so a live airline site would need a paid plan |
 | Tapping the plane: dots, and which part is under a finger | `src/scene/tap.ts`; the facts are `PARTS` in `src/App.tsx`; where the camera goes is `PARTS` in `src/lib/director.ts` |
 | Sound: propellers, cabin and wind, made in the browser with no audio files | `src/lib/sound.ts` (`mixAt` sets what is heard where) |
 | Smooth scrolling: how many pixels to draw | `src/lib/pace.ts` (add `?px=2` to the address to hold 2 million) |

@@ -87,11 +87,11 @@ export const SAMPLE = /* glsl */`
   vec4 land(vec2 p){ vec4 a=texture2D(tN,uvIn(bN,p)); float m=inF(p); return m>0.?mix(a,texture2D(tF,uvIn(bF,p)),m):a; }
 `;
 export const AIR = /* glsl */`
-  uniform vec3 uSunDir,uSunCol,uZenith,uHorizon,uFog,uGlow,uMid; uniform float uFogD,uFogH,uEx;
+  uniform vec3 uSunDir,uSunCol,uZenith,uHorizon,uFog,uGlow,uMid; uniform float uFogD,uFogH,uEx,uDisc;
   vec3 skyCol(vec3 d){
     float y=max(d.y,0.); vec3 c=mix(uHorizon,uHorizon*.22+uMid,smoothstep(0.,.13,y)); c=mix(c,uZenith,1.-exp(-max(y-.035,0.)*5.5));
     float s=max(dot(d,uSunDir),0.); float low=exp(-y*11.);
-    c+=uGlow*(pow(s,4.)*.35*low+pow(s,28.)*.45+pow(s,700.)*1.1+smoothstep(.99982,.99992,s)*26.);
+    c+=uGlow*(pow(s,4.)*.35*low+pow(s,28.)*.45+uDisc*(pow(s,700.)*1.1+smoothstep(.99982,.99992,s)*26.));
     return mix(c,uFog+uGlow*pow(s,4.)*.3,smoothstep(.02,-.06,d.y)*.9);
   }
   vec3 air(vec3 col,vec3 pos,vec3 cam){
@@ -126,7 +126,7 @@ export async function buildWorld({ low = false } = {}) {
     tN: { value: await heightTexture(hN, T.nepal) }, tF: { value: fine.annapurna.t }, bN: { value: bN }, bF: { value: fine.annapurna.b }, tC: { value: fine.annapurna.c }, tS: { value: fine.annapurna.f },
     tG: { value: ground }, tB: { value: borderTexture(T.nepal.bbox) }, tZ: { value: noise },
     uSunDir: { value: new THREE.Vector3(1, 0.3, 0.4).normalize() }, uSunCol: { value: new THREE.Color() }, uZenith: { value: new THREE.Color() }, uHorizon: { value: new THREE.Color() },
-    uFog: { value: new THREE.Color() }, uGlow: { value: new THREE.Color() }, uAmb: { value: new THREE.Color() }, uMid: { value: new THREE.Color() }, uNight: { value: 0 }, uPic: { value: new THREE.Vector4(1.2, 1.2, 1.2, 1) },
+    uFog: { value: new THREE.Color() }, uGlow: { value: new THREE.Color() }, uAmb: { value: new THREE.Color() }, uMid: { value: new THREE.Color() }, uNight: { value: 0 }, /** 0 when cloud hides the sun */ uDisc: { value: 1 }, uPic: { value: new THREE.Vector4(1.2, 1.2, 1.2, 1) },
     uFogD: { value: 0.01 }, uFogH: { value: 1.6 }, uEx: { value: 1.6 }, uShade: { value: new THREE.Vector2(0, 1) }, uMap: { value: 0 }, uT: { value: 0 }, uCloud: { value: 1 }, uHole: { value: 0 }, uWind: { value: new THREE.Vector2() },
   };
   const views = low ? null : new Views(everestPath(), EVEREST_EX), pics = views ? VIEWS : ''; if (views) Object.assign(U, views.U); // the light version keeps the live mountains
@@ -141,7 +141,7 @@ export async function buildWorld({ low = false } = {}) {
       float stars(vec3 v,float n,float few){ vec3 c=floor(v*n-.5); float s=0.; // one possible star in each small cell of space
         for(int i=0;i<8;i++){ vec3 k=c+vec3(i&1,(i>>1)&1,(i>>2)&1), h=h3(k); if(h.z<few) continue; vec3 q=normalize(k+.25+.5*h)-v; float r=length(q)*n; float m=pow((h.z-few)/(1.-few),5.); s+=(.16+1.1*m)*(1.-smoothstep(.02,.05+.05*m,r))*(.86+.14*sin(uT*(1.+3.*h.x)+h.y*40.)); }
         return s; }
-      void main(){vec3 v=normalize(d), col=skyCol(v); if(uNight>.01&&v.y>0.) col+=vec3(.84,.92,1.)*.36*uNight*smoothstep(.0,.16,v.y)*(stars(v,95.,.55)+.5*stars(v,170.,.5));
+      void main(){vec3 v=normalize(d), col=skyCol(v); if(uNight>.01&&v.y>0.) col+=vec3(.84,.92,1.)*.36*uNight*uDisc*smoothstep(.0,.16,v.y)*(stars(v,95.,.55)+.5*stars(v,170.,.5));
       ${views ? 'if(uV.x+uV.y+uV.z>0.){ float m; vec4 k=seen(cameraPosition+normalize(d)*42.,true,m); col=mix(col,k.rgb,k.a*m); }' : ''}
       gl_FragColor=vec4(col,1.);
       #include <tonemapping_fragment>

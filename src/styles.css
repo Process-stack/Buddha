@@ -55,7 +55,7 @@ header::after{content:"";position:absolute;inset:auto 0 0;height:1px;background:
 [data-sky=day] #hero .dusk{background:linear-gradient(90deg,rgba(16,38,78,.66),rgba(16,38,78,.40) 28%,transparent 56%),linear-gradient(rgba(18,44,88,.46),transparent 22%)}
 #hero .mist{position:absolute;inset:auto 0 0;height:46%;opacity:0;background:linear-gradient(transparent,rgba(var(--haze),.55) 55%,var(--base))}
 #hero .ship{position:absolute;right:1.4vw;top:50%;width:61.5vw;height:auto;max-width:none;filter:sepia(.10) saturate(.96) brightness(.97) drop-shadow(0 30px 40px rgba(60,34,30,.16));animation:cruise 11s ease-in-out infinite alternate;will-change:transform}
-[data-sky=dusk] #hero .ship{filter:sepia(.24) saturate(1.02) brightness(.88) drop-shadow(0 30px 40px rgba(60,34,30,.16))}[data-sky=dusk] #hero video{filter:saturate(1.16) hue-rotate(-9deg) brightness(.93)}[data-sky=day] #hero .ship,[data-sky=night] #hero .ship{filter:drop-shadow(0 30px 40px rgba(14,26,60,.18))}
+[data-sky=dusk] #hero .ship{filter:sepia(.24) saturate(1.02) brightness(.88) drop-shadow(0 30px 40px rgba(60,34,30,.16))}[data-sky=dusk]{--lk:saturate(1.16) hue-rotate(-9deg) brightness(.93)}[data-sky=day] #hero .ship,[data-sky=night] #hero .ship{filter:drop-shadow(0 30px 40px rgba(14,26,60,.18))}
 @keyframes cruise{from{transform:translate(0,-50%) translateY(7px) rotate(.25deg)}to{transform:translate(-.5vw,-50%) translateY(-8px) rotate(-.35deg)}}
 #hero .words{position:absolute;left:var(--pad);right:var(--pad);top:50%;translate:0 -42%;max-width:34rem;text-shadow:0 1px 26px rgba(38,26,24,.42)}
 #hero .since{font-weight:500;font-size:1.02rem;margin-bottom:.9rem}
@@ -67,8 +67,22 @@ header::after{content:"";position:absolute;inset:auto 0 0;height:1px;background:
 @media (max-aspect-ratio:4/5){#hero .dusk{background:linear-gradient(rgba(24,26,48,.55),rgba(24,26,48,.22) 40%,transparent 56%)}[data-sky=day] #hero .dusk{background:linear-gradient(rgba(16,38,78,.62),rgba(16,38,78,.30) 42%,transparent 60%)}#hero .ship{right:1vw;top:64%;width:98vw}#hero .words{top:clamp(92px,13vh,132px);translate:none;max-width:none}#hero h1{font-size:clamp(3rem,14.5vw,6.4rem)}#hero .since{margin-bottom:.5rem}#hero .lead{margin-top:1rem;max-width:30ch}#hero .acts{margin-top:1.2rem}}
 @media (min-aspect-ratio:4/5) and (max-height:620px){#hero .since{display:none}#hero h1{font-size:clamp(2.6rem,13vh,5rem)}#hero .lead{margin-top:.8rem}#hero .acts{margin-top:1rem}}
 
+/* weather on the first page */
+:root{--lk:brightness(1);--wx:brightness(1);--murk:0}
+[data-weather=cloudy]{--wx:saturate(.52) brightness(.90);--murk:.22}[data-weather=rain]{--wx:saturate(.30) brightness(.74) contrast(.96);--murk:.42}[data-weather=fog]{--wx:saturate(.40) brightness(.96) contrast(.86);--murk:1}[data-weather=snow]{--wx:saturate(.34) brightness(.92) contrast(.92);--murk:.6}
+#hero video{filter:var(--lk) var(--wx);transition:filter 1.2s}#plate img,#rest{filter:var(--wx)}
+#hero .murk{--m:214,221,230;position:absolute;inset:-4% -12%;opacity:var(--murk);transition:opacity 1.2s;background:radial-gradient(60% 34% at 30% 30%,rgba(var(--m),.72),transparent),radial-gradient(70% 40% at 78% 24%,rgba(var(--m),.80),transparent),linear-gradient(rgba(var(--m),.50),rgba(var(--m),.82) 34%,rgba(var(--m),.40));animation:drift 34s ease-in-out infinite alternate}
+[data-sky=night] #hero .murk{--m:58,72,106}[data-sky=dawn] #hero .murk,[data-sky=dusk] #hero .murk{--m:214,200,196}
+/* nothing extra to draw in clear weather */
+[data-weather=clear]:not([data-sky=dusk]) #hero video,[data-weather=clear] #plate img,[data-weather=clear] #rest{filter:none}[data-weather=clear] #hero .murk{animation:none;visibility:hidden}
+@keyframes drift{from{transform:translateX(-3%)}to{transform:translateX(5%)}}
+#rain{position:fixed;inset:0;width:100%;height:100%;z-index:6;pointer-events:none;opacity:0}
+
+[data-sky=night][data-weather=rain]{--wx:saturate(.62) brightness(1.06)}[data-sky=night][data-weather=cloudy],[data-sky=night][data-weather=snow]{--wx:saturate(.66) brightness(1.05)}[data-sky=night][data-weather=fog]{--wx:saturate(.7)}
 /* the time in Nepal */
-.clock{position:absolute;z-index:2;right:var(--pad);bottom:clamp(18px,3.6vh,34px);display:inline-flex;align-items:center;gap:.4em;min-height:44px;padding:0 .9em 0 1.1em;border-radius:99px;background:rgba(10,18,44,.42);backdrop-filter:blur(8px);font-size:1rem;font-weight:500;cursor:pointer}
+.now{position:absolute;z-index:2;right:var(--pad);bottom:clamp(18px,3.6vh,34px);display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px}
+.clock{position:relative;display:inline-flex;align-items:center;gap:.4em;min-height:44px;padding:0 .9em 0 1.1em;border-radius:99px;background:rgba(10,18,44,.42);backdrop-filter:blur(8px);font-size:1rem;font-weight:500;cursor:pointer}
+.clock i{font-style:normal}@media (max-width:520px){.now{flex-direction:column;align-items:flex-end;gap:8px}.clock{font-size:.95rem;padding:0 .7em 0 .9em}.clock i{display:none}}
 .clock b{font-weight:650;font-variant-numeric:tabular-nums}.clock select{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer;font-size:1rem}.clock select option{color:#13224d;background:#fff}
 .clock:focus-within{outline:2px solid var(--marigold);outline-offset:2px}@media (hover:hover){.clock:hover{background:rgba(10,18,44,.62)}}
 
@@ -220,4 +234,4 @@ footer p{max-width:78ch}footer p:nth-child(3){grid-column:-2}
   .co-top,footer{grid-template-columns:1fr}
   .years li{grid-template-columns:4em 1fr}
 }
-@media (prefers-reduced-motion:reduce){#hero .ship{animation:none;transform:translateY(-50%)}html{scroll-behavior:auto}*,::before,::after{transition:none!important}}
+@media (prefers-reduced-motion:reduce){#hero .murk,#hero .ship{animation:none;transform:translateY(-50%)}html{scroll-behavior:auto}*,::before,::after{transition:none!important}}

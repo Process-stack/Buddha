@@ -112,12 +112,12 @@ function Stage({ world, onReady }: { world: World; onReady: () => void }) {
     rig.current?.rotation.set(o.roll, o.yaw, o.pitch); plane.current?.inside(o.seat); plane.current?.update({ time: director.t, throttle: o.throttle, gear: o.gear, landing: o.landing, dusk: director.dusk, night: director.hour.night }, dt);
     if (sun.current) { const c = U.uSunCol.value, m = Math.max(c.r, c.g, c.b); sun.current.color.copy(c).multiplyScalar(1 / m); sun.current.intensity = m * Math.PI * 0.80; sun.current.position.copy(U.uSunDir.value).multiplyScalar(70); }
     if (sky.current) { sky.current.color.copy(U.uAmb.value).multiplyScalar(1 / RADIANCE); sky.current.intensity = 0.16; }
-    const { gold, night } = director.hour; hangar.environmentIntensity = lerp(0.62, 0.13, night); contact.uLow.value = gold; if (flood.current) flood.current.intensity = night * (onApron && director.chapter !== 'takeoff' ? 300 : 0); (hangar.fog as THREE.FogExp2 | null)?.color.copy(U.uFog.value);
+    const { gold, night } = director.hour; hangar.environmentIntensity = lerp(0.62, 0.13, night) * (1 - 0.22 * clamp(director.air.cloud * 2 - 1)); contact.uLow.value = gold * (1 - director.air.cloud * 0.8); contact.uDull.value = clamp(director.air.cloud * 2 - 1) * (1 - night); contact.uRain.value = Math.max(director.air.rain, director.air.snow * 0.6); if (flood.current) flood.current.intensity = night * (onApron && director.chapter !== 'takeoff' ? 300 : 0); const haze = hangar.fog as THREE.FogExp2 | null; if (haze) { haze.color.copy(U.uFog.value); haze.density = 0.00042 + (onApron ? 0.0036 * director.air.fog ** 2 : 0); }
 
     pace.begin();
     // volume clouds for the big skies; the light version keeps flat sheets in the Everest valleys
     const valley = !quality.low && o.cloud > 0.01 && o.clouds < 0.01; if (valley) U.uCloud.value = 0;
-    sky3d.draw(gl, cam, valley ? o.cloud * (1 - o.map) : o.clouds, valley ? 0.50 : o.cover, valley ? [3.1, 5.0] : o.band);
+    sky3d.draw(gl, cam, valley ? o.cloud * (1 - o.map) : o.clouds, valley ? lerp(0.45, 0.58, director.air.cloud) : o.cover, valley ? [3.1, 5.0] : o.band);
     world.view(o.D > 160, cam.position); if (!early) { hud.frame(o, cam, dt); if (rig.current) tap.frame(cam2, rig.current, W, H, director.chapter === 'craft' ? hud.craftOn : 0, quality.still, dt); }
     const ch = director.chapter; if (!early) world.views?.update(gl, world, cam.position, ch === 'view' || ch === 'craft' || (ch === 'cabin' && director.y > director.L.cabin + (director.L.everest - director.L.cabin) * 0.05), ch === 'arrive' && director.y > (director.L.arrive + director.L.cabin) / 2, dt, quality.still);
     if (post) { post.near.enabled = o.show; post.c.render(dt); } else { gl.autoClear = false; gl.clear(); gl.render(scene, cam); if (o.show) { gl.clearDepth(); gl.render(hangar, cam2); } }

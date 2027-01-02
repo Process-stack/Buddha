@@ -5,6 +5,7 @@ import { resolve, url } from './lib/assets';
 import { canPlay, setSound, soundOn, watchSound } from './lib/sound';
 import type { Route } from './data/flights';
 import { getSky, setChoice, suffix, watchSky, type Choice } from './lib/clock';
+import { getWeather, setWeather, watchWeather, type WeatherChoice } from './lib/weather';
 
 export const LINKS = [['Start', '#top'], ['Cabin', '#cabin'], ['Everest', '#everest'], ['Aircraft', '#aircraft'], ['Your seat', '#seat'], ['Flight times', '#routes'], ['Contact', '#company']] as const;
 
@@ -38,6 +39,15 @@ export function Nav() {
   );
 }
 
+const WEATHERS: [WeatherChoice, string][] = [['now', 'Kathmandu now'], ['clear', 'Clear'], ['cloudy', 'Cloudy'], ['rain', 'Rain'], ['fog', 'Fog'], ['snow', 'Snow']];
+/** Kathmandu’s weather, which the site follows. Choosing another kind shows the site as it looks then. */
+function WeatherPick() {
+  const w = useSyncExternalStore(watchWeather, getWeather), real = w.choice === 'now' && w.live;
+  return (
+    <label className="clock"><span>{real ? <>{w.temp !== undefined && <b>{w.temp}° </b>}{w.say}<i> in Kathmandu</i></> : w.choice === 'now' ? 'Weather' : <>Showing <b>{w.say}</b></>}</span>
+      <ChevronDown size={16} aria-hidden="true" /><select aria-label="Weather on the site" value={w.choice} onChange={(e) => setWeather(e.target.value as WeatherChoice)}>{WEATHERS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>
+  );
+}
 const CHOICES: [Choice, string][] = [['now', 'Nepal time now'], ['dawn', 'Sunrise'], ['day', 'Day'], ['dusk', 'Sunset'], ['night', 'Night']], SAY = { dawn: 'sunrise', day: 'daytime', dusk: 'sunset', night: 'night' };
 /** The time in Nepal, which sets the light on the whole site. Choosing another light shows the site as it looks then. */
 function Clock() {
@@ -61,10 +71,11 @@ export function Hero({ route }: { route: Route }) {
   return (
     <section id="hero" className="relative z-[4] h-screen overflow-hidden text-white" aria-labelledby="hero-h">
       <video key={film} ref={video} className="absolute inset-0 h-full w-full object-cover" src={resolve(url(`/video/${film}.mp4`))} poster={resolve(url(`/video/${film}.webp`))} autoPlay={!still} muted loop playsInline preload="auto" aria-hidden="true" />
+      <div className="murk" aria-hidden="true" />
       <div className="dusk" aria-hidden="true" />
       <img className="ship" src={resolve(url(`/photos/${photo}.webp`))} srcSet={`${resolve(url(`/photos/${photo}_s.webp`))} 1300w, ${resolve(url(`/photos/${photo}.webp`))} 2600w`} sizes="(max-aspect-ratio: 4/5) 100vw, 62vw" width={2600} height={758} alt="A Buddha Air ATR 72 climbing away" fetchPriority="high" />
       <div ref={mist} className="mist" aria-hidden="true" />
-      <Clock />
+      <div className="now"><WeatherPick /><Clock /></div>
       <div ref={copy} className="words">
         <p className="since">Flying Nepal since 1997</p>
         <h1 id="hero-h">Mountains.<br />Included.</h1>

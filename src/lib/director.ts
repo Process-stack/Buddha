@@ -6,6 +6,7 @@ import { craft, getRoute, routeSince, type Part } from './store';
 import { PITCH, SKIN_WIN, TALL, bestMoment, eyeOf, gaze, getSeat, seatSince, spot, stretch, type Spot } from './seat';
 import { getSky } from './clock';
 import { clamp, damp, ease, lerp, span } from './maths';
+import { getWeather } from './weather';
 import { quality } from './quality';
 
 /** Scene light is scaled so sunlit snow and white paint stay under 1.0. Only lamps pass the bloom threshold of 1.1. */
@@ -13,7 +14,7 @@ export const RADIANCE = 0.27;
 const C = (h: string, k = 1) => new THREE.Color(h).multiplyScalar(k * RADIANCE);
 const sun = (az: number, el: number) => new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)); // az 0 = south, + = east
 const SUNRISE = sun(Math.PI / 2, 0.095); // straight down the runway
-interface Light { zen: THREE.Color; hor: THREE.Color; fog: THREE.Color; glow: THREE.Color; sun: THREE.Color; amb: THREE.Color; /** the pale band low in the sky */ mid: THREE.Color; dir: THREE.Vector3; shade: number[]; fogD: number; fogH: number; dusk: number }
+interface Light { zen: THREE.Color; hor: THREE.Color; fog: THREE.Color; glow: THREE.Color; sun: THREE.Color; amb: THREE.Color; /** the pale band low in the sky */ mid: THREE.Color; dir: THREE.Vector3; shade: number[]; fogD: number; fogH: number; dusk: number; /** 0 when cloud hides the sun */ disc?: number }
 const band = (r: number, g: number, b: number) => new THREE.Color().setRGB(r, g, b, THREE.LinearSRGBColorSpace), PALE = band(0.248, 0.341, 0.496);
 /** Moonlight. Bright enough to read the mountains by, as the eye gets used to it. */
 const moonlit = (fogD: number, fogH: number, dir = sun(0.9, 0.62)): Light => ({ zen: C('#111d3f', 0.62), hor: C('#36496f', 0.62), fog: C('#202e50', 0.62), glow: C('#9db4ea', 0.07), sun: C('#bccaf0', 0.88), amb: C('#566fae', 0.46), mid: band(0.016, 0.026, 0.056), dir, shade: [-9, -8], fogD, fogH, dusk: 1 });
@@ -24,6 +25,7 @@ const MOODS = {
     day: { zen: C('#1f62c4', 1.25), hor: C('#d3e3f6', 1.5), fog: C('#b2cae8', 1.15), glow: C('#ffe8c6', 0.5), sun: C('#fff0de', 4.6), amb: C('#7ba3e0', 0.95), mid: PALE, dir: sun(1.0, 0.56), shade: [-9, -8], fogD: 0.0115, fogH: 1.5, dusk: 0.12 },
     night: moonlit(0.0115, 1.5),
   },
+  stand: {} as Record<'gold' | 'day' | 'night', Light>, // the airport at Pokhara: the same light as above the clouds, with the weather under them
   runway: {
     gold: { zen: C('#1d62cf', 1.2), hor: C('#ffcf96', 1.75), fog: C('#d9b796', 1.0), glow: C('#ffa04e', 1.5), sun: C('#ffb877', 4.4), amb: C('#6f93d8', 0.85), mid: PALE, dir: SUNRISE, shade: [-9, -8], fogD: 0.013, fogH: 1.4, dusk: 1 },
     day: { zen: C('#1d62cf', 1.25), hor: C('#d6e5f7', 1.6), fog: C('#c0d4ec', 1.1), glow: C('#fff0d0', 0.6), sun: C('#fff2e2', 4.1), amb: C('#7ba3e0', 0.95), mid: PALE, dir: sun(Math.PI / 2, 0.58), shade: [-9, -8], fogD: 0.011, fogH: 1.4, dusk: 0.12 },
@@ -47,8 +49,10 @@ const MOODS = {
     night: moonlit(0.0088, 1.9, sun(1.3, 0.42)),
   },
 } satisfies Record<string, Record<'gold' | 'day' | 'night', Light>>;
-MOODS.map.gold = MOODS.map.day; // the map is for reading, so it has only a light and a dark version
+Object.assign(MOODS.stand, MOODS.golden); MOODS.map.gold = MOODS.map.day; // the map is for reading, so it has only a light and a dark version
 type Mood = keyof typeof MOODS;
+/** How much of the weather reaches each scene: [grey light, fog]. The map is for reading and has none. */
+const UNDER: Record<Mood, [number, number]> = { golden: [0.42, 0.05], runway: [1, 1], stand: [1, 1], map: [0, 0], morning: [0.34, 0.06], seat: [0.5, 0.1] };
 const blank = (): Light => ({ zen: new THREE.Color(), hor: new THREE.Color(), fog: new THREE.Color(), glow: new THREE.Color(), sun: new THREE.Color(), amb: new THREE.Color(), mid: new THREE.Color(), dir: new THREE.Vector3(), shade: [-9, -8], fogD: 0.01, fogH: 2, dusk: 1 });
 const EX = { ground: 1.15, climb: 1.3, map: 3.4, view: EVEREST_EX, seat: TALL }; // vertical exaggeration per shot
 
@@ -178,7 +182,7 @@ export class Director {
     va.copy(this.head); if (!quality.still) { va.y += Math.sin(this.t * 1.3) * 0.0016 + Math.sin(this.t * 0.53) * 0.002; va.x += Math.sin(this.t * 0.7) * 0.0016; }
     this.look.x = damp(this.look.x, gaze.yaw, quality.still ? 1e3 : 7, dt); this.look.y = damp(this.look.y, gaze.pitch, quality.still ? 1e3 : 7, dt);
     va.multiplyScalar(0.001).applyAxisAngle(UP, o.yaw); o.eye.copy(o.P).add(va); const a = out - z * this.look.x, e = (q.aisle ? 0.012 : 0.004) + this.look.y; vb.set(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)).add(o.eye); facing(o.eye, vb, o.aim);
-    o.fov = n ? 46 : 32; o.sy = n ? 0.20 : 0.10; o.T.copy(o.P); o.D = 0.01; o.cabin = o.seat = true; o.clouds = 0.9; o.cover = 0.42; o.band = [1.7, 2.7]; o.throttle = 1; return o;
+    o.fov = n ? 46 : 32; o.sy = n ? 0.20 : 0.10; o.T.copy(o.P); o.D = 0.01; o.cabin = o.seat = true; o.clouds = 0.9; o.cover = lerp(0.38, 0.50, this.air.cloud); o.band = [1.7, 2.7]; o.throttle = 1; return o;
   }
   private blend(a: Shot, b: Shot, t: number, o: Shot): Shot {
     const lg = (x: number, y: number) => Math.exp(lerp(Math.log(x), Math.log(y), t)); o.D = lg(a.D, b.D); o.S = lg(a.S, b.S); const big = Math.abs(b.D - a.D) > 10, w = big ? clamp((o.D - a.D) / (b.D - a.D)) : t, k = big ? Math.pow(w, 0.7) : t;
@@ -195,16 +199,25 @@ export class Director {
 
   /** How much of each light there is now. It follows the clock in Nepal, and eases over when that changes. */
   readonly hour = { ...getSky() }; private skyAt = performance.now();
-  private follow() { const g = getSky(), now = performance.now(), k = quality.still ? 1 : 1 - Math.exp(-(now - this.skyAt) / 450); this.skyAt = now; for (const n of ['gold', 'day', 'night'] as const) this.hour[n] += (g[n] - this.hour[n]) * k; }
+  private follow() { const g = getSky(), now = performance.now(), k = quality.still ? 1 : 1 - Math.exp(-(now - this.skyAt) / 450); this.skyAt = now; for (const n of ['gold', 'day', 'night'] as const) this.hour[n] += (g[n] - this.hour[n]) * k; const w = getWeather(), f = this.air; for (const n of ['cloud', 'rain', 'snow', 'fog'] as const) f[n] += (w[n] - f[n]) * k; }
+  /** The weather, easing over when it changes. */
+  readonly air = (({ cloud, rain, snow, fog }) => ({ cloud, rain, snow, fog }))(getWeather());
   private la = blank(); private lb = blank();
   private now(m: Mood, out: Light) {
     const M = MOODS[m], S = this.hour; for (const k of ['zen', 'hor', 'fog', 'glow', 'sun', 'amb', 'mid'] as const) out[k].setRGB(0, 0, 0); out.dir.set(0, 0, 0); let d = 0, h = 0, k2 = 0;
     for (const n of ['gold', 'day', 'night'] as const) { const w = S[n], L = M[n]; if (w < 1e-4) continue; for (const k of ['zen', 'hor', 'fog', 'glow', 'sun', 'amb', 'mid'] as const) { out[k].r += L[k].r * w; out[k].g += L[k].g * w; out[k].b += L[k].b * w; } out.dir.addScaledVector(L.dir, w); d += Math.log(L.fogD) * w; h += L.fogH * w; k2 += L.dusk * w; out.shade = L.shade; }
-    out.dir.normalize(); out.fogD = Math.exp(d); out.fogH = h; out.dusk = k2; return out;
+    out.dir.normalize(); out.fogD = Math.exp(d); out.fogH = h; out.dusk = k2; out.disc = 1;
+    // Weather. Down at the airport it is all around; the flights cruise above most of it, so up there the light only softens.
+    const a = this.air, [low, mist] = UNDER[m], grey = low * clamp(span(a.cloud, 0.62, 1) * 0.72 + Math.max(a.rain, a.snow) * 0.28), murk = mist * a.fog; if (grey > 0.002 || murk > 0.002) {
+      const flat = clamp(grey + murk * 0.6); for (const k of ['zen', 'hor', 'mid', 'fog', 'amb'] as const) { const c = out[k], l = c.r * 0.25 + c.g * 0.6 + c.b * 0.15, t = flat * (k === 'amb' ? 0.7 : 0.86); c.setRGB(lerp(c.r, l * 0.97, t), lerp(c.g, l, t), lerp(c.b, l * 1.07, t)); }
+      const nt = this.hour.night, dark = 1 - 0.34 * grey * (0.5 + a.rain * 0.5) + nt * flat * 0.95; // at night low cloud glows a little from the town below
+      out.zen.lerp(out.hor, flat * 0.78).multiplyScalar(dark); out.hor.multiplyScalar(dark); out.mid.multiplyScalar(dark * (1 - 0.25 * grey)); out.fog.multiplyScalar(lerp(1, 0.9, grey) + nt * flat * 0.7); out.glow.multiplyScalar(1 - 0.94 * flat); out.sun.multiplyScalar(1 - 0.84 * flat * (1 - nt * 0.6)); out.amb.multiplyScalar(1 + (0.28 + nt * 0.5) * flat);
+      out.disc = clamp(1 - flat * 1.6); out.fogD *= 1 + grey * 0.9 + murk * murk * 60; out.fogH *= 1 + murk * 0.6; out.dusk = Math.max(out.dusk, 0.55 * flat);
+    } return out;
   }
   private mood(a: Mood, b: Mood, t: number) {
     const A = this.now(a, this.la), B = a === b ? A : this.now(b, this.lb), U = this.w.U; for (const [u, k] of [['uZenith', 'zen'], ['uHorizon', 'hor'], ['uFog', 'fog'], ['uGlow', 'glow'], ['uSunCol', 'sun'], ['uAmb', 'amb'], ['uMid', 'mid']] as const) U[u].value.lerpColors(A[k], B[k], t);
-    U.uSunDir.value.lerpVectors(A.dir, B.dir, t).normalize(); U.uShade.value.set(lerp(A.shade[0], B.shade[0], t), lerp(A.shade[1], B.shade[1], t)); U.uFogD.value = Math.exp(lerp(Math.log(A.fogD), Math.log(B.fogD), t)); U.uFogH.value = lerp(A.fogH, B.fogH, t); this.dusk = lerp(A.dusk, B.dusk, t);
+    U.uSunDir.value.lerpVectors(A.dir, B.dir, t).normalize(); U.uShade.value.set(lerp(A.shade[0], B.shade[0], t), lerp(A.shade[1], B.shade[1], t)); U.uFogD.value = Math.exp(lerp(Math.log(A.fogD), Math.log(B.fogD), t)); U.uFogH.value = lerp(A.fogH, B.fogH, t); U.uDisc.value = lerp(A.disc ?? 1, B.disc ?? 1, t); this.dusk = lerp(A.dusk, B.dusk, t);
     const { gold: g, day: d, night: n } = this.hour; U.uNight.value = n; U.uPic.value.set(1.2 * d + 1.34 * g + 0.118 * n, 1.2 * d + 1.05 * g + 0.158 * n, 1.2 * d + 0.90 * g + 0.285 * n, d + g + 0.30 * n); // the Everest pictures were rendered by day
   }
 
@@ -216,8 +229,8 @@ export class Director {
     this.y = quality.still || Math.abs(scrollY - this.y) > L.H * 3 ? scrollY : damp(this.y, scrollY, 5.2, dt); const y = pose ?? this.y; this.plate[0] = 0; // a slow, heavy camera
     this.way = getRoute().side === 'left' ? 1 : -1; this.flip = clamp(this.flip + this.way * (quality.still ? 1 : dt / 2.6)); if (y > L.end + 4) return null;
     const v = this.veil; v[3] = 0; const S = this.hour, at = (c: readonly number[], a: number) => { if (a > v[3]) { const n = DARK[c[0]], d = c === SUNRISE_GLOW ? NOON : c; for (let i = 0; i < 3; i++) v[i] = Math.round(c[i] * S.gold + d[i] * S.day + n[i] * S.night); v[3] = a; } }; this.p = 0; let o: Shot;
-    if (y < L.arrive) { this.chapter = 'sky'; this.w.use('annapurna'); const u = span(y, L.sky, L.arrive); o = this.sky(u); this.mood('golden', 'golden', 0); this.plate[0] = ease(span(u, 0.655, CLOUD - 0.015)) * (1 - ease(span(u, CLOUD + 0.015, 0.97))); this.plate[1] = span(u, CLOUD - 0.03, 1); }
-    else if (y < L.cabin) { this.chapter = 'arrive'; this.w.use('annapurna'); const q = span(y, L.arrive, L.cabin); o = this.arrive(q); this.mood('golden', 'golden', 0); at(CABIN_LIGHT, span(q, 0.92, 0.985)); }
+    if (y < L.arrive) { this.chapter = 'sky'; this.w.use('annapurna'); const u = span(y, L.sky, L.arrive); o = this.sky(u); this.mood('golden', 'stand', u > CLOUD ? 1 : 0); if (u < CLOUD) o.cover = lerp(0.50, 0.66, this.air.cloud); this.plate[0] = ease(span(u, 0.655, CLOUD - 0.015)) * (1 - ease(span(u, CLOUD + 0.015, 0.97))); this.plate[1] = span(u, CLOUD - 0.03, 1); }
+    else if (y < L.cabin) { this.chapter = 'arrive'; this.w.use('annapurna'); const q = span(y, L.arrive, L.cabin); o = this.arrive(q); this.mood('stand', 'stand', 0); at(CABIN_LIGHT, span(q, 0.92, 0.985)); }
     else if (y < L.everest) { this.chapter = 'cabin'; this.w.use('everest'); const q = span(y, L.cabin, L.everest); o = this.cabin(q); this.mood('morning', 'morning', 0); at(CABIN_LIGHT, 1 - span(q, 0.0, 0.07)); }
     else if (y < L.seat - L.H * 0.5) {
       this.w.use('everest'); this.p = span(y, L.everest, L.aircraft - L.H); const c = ease(span(y, L.aircraft - L.H, L.aircraft - L.H * 0.1)), a = this.view(this.p); this.chapter = c > 0.4 ? 'craft' : 'view';
