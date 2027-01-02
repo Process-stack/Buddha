@@ -5,7 +5,7 @@ import { BloomEffect, ClearPass, Effect, EffectComposer, EffectPass, Pass, Rende
 import * as THREE from 'three';
 import { AIRPORTS, FLIGHTS } from '../data/flights';
 import { FILES, resolve, url, withDraco } from '../lib/assets';
-import { Director, RADIANCE } from '../lib/director';
+import { Director, DOWN, RADIANCE } from '../lib/director';
 import { Hud } from '../lib/hud';
 import { clamp, ease, lerp } from '../lib/maths';
 import { Tap } from './tap';
@@ -19,7 +19,7 @@ import { AtrAircraft, type AircraftHandle } from './AtrAircraft';
 import { CABIN, Cabin, WindowSeal, dim } from './Cabin';
 import { buildClouds } from './clouds';
 import { HimalayaTerrain } from './HimalayaTerrain';
-import { GROUND, NightLights, Tarmac, contact } from './Tarmac';
+import { GROUND, NightLights, Tarmac, TyreSmoke, contact, puff } from './Tarmac';
 import type { World } from './world';
 
 /** Blender's "Medium High Contrast" look on top of AgX, which three.js does not have built in. */
@@ -65,7 +65,7 @@ function Hangar({ world, seal, cabin, craft, rig, plane, apron, sun, env, flood 
         <group ref={cabin} visible={false}><Cabin /></group>
         <group ref={seal} visible={false}><WindowSeal /></group>
       </group>
-      <group ref={apron}><Tarmac /><NightLights on={world.U.uNight} /></group>
+      <group ref={apron}><Tarmac /><NightLights on={world.U.uNight} /><TyreSmoke at={DOWN} /></group>
       <pointLight ref={flood} position={[13, 9, 17]} color="#ffe0b0" distance={70} decay={1.7} intensity={0} />
     </>
   );
@@ -112,7 +112,7 @@ function Stage({ world, onReady }: { world: World; onReady: () => void }) {
     rig.current?.rotation.set(o.roll, o.yaw, o.pitch); plane.current?.inside(o.seat); plane.current?.update({ time: director.t, throttle: o.throttle, gear: o.gear, landing: o.landing, dusk: director.dusk, night: director.hour.night }, dt);
     if (sun.current) { const c = U.uSunCol.value, m = Math.max(c.r, c.g, c.b); sun.current.color.copy(c).multiplyScalar(1 / m); sun.current.intensity = m * Math.PI * 0.80; sun.current.position.copy(U.uSunDir.value).multiplyScalar(70); }
     if (sky.current) { sky.current.color.copy(U.uAmb.value).multiplyScalar(1 / RADIANCE); sky.current.intensity = 0.16; }
-    const { gold, night } = director.hour; hangar.environmentIntensity = lerp(0.62, 0.13, night) * (1 - 0.22 * clamp(director.air.cloud * 2 - 1)); contact.uLow.value = gold * (1 - director.air.cloud * 0.8); contact.uDull.value = clamp(director.air.cloud * 2 - 1) * (1 - night); contact.uRain.value = Math.max(director.air.rain, director.air.snow * 0.6); if (flood.current) flood.current.intensity = night * (onApron && director.chapter !== 'takeoff' ? 300 : 0); const haze = hangar.fog as THREE.FogExp2 | null; if (haze) { haze.color.copy(U.uFog.value); haze.density = 0.00042 + (onApron ? 0.0036 * director.air.fog ** 2 : 0); }
+    const { gold, night } = director.hour; hangar.environmentIntensity = lerp(0.62, 0.13, night) * (1 - 0.22 * clamp(director.air.cloud * 2 - 1)); contact.uLow.value = gold * (1 - director.air.cloud * 0.8); contact.uDull.value = clamp(director.air.cloud * 2 - 1) * (1 - night); contact.uRain.value = Math.max(director.air.rain, director.air.snow * 0.6); puff.uAge.value = director.smoke; puff.uWay.value = director.way; { const f = U.uFog.value, l = (f.r + f.g + f.b) / 3 * 1.35 + 0.035 * director.hour.night; puff.uLit.value.setRGB(l * 1.01, l, l * 1.03); } if (flood.current && apron.current) { const a = apron.current.position; flood.current.position.set(a.x + 13, a.y + 9, a.z + 17); flood.current.intensity = night * (onApron && director.chapter !== 'takeoff' ? 300 : 0); } const haze = hangar.fog as THREE.FogExp2 | null; if (haze) { haze.color.copy(U.uFog.value); haze.density = 0.00042 + (onApron ? 0.0036 * director.air.fog ** 2 : 0); }
 
     pace.begin();
     // volume clouds for the big skies; the light version keeps flat sheets in the Everest valleys

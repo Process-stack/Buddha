@@ -81,7 +81,8 @@ const facing = (from: THREE.Vector3, to: THREE.Vector3, q: THREE.Quaternion) => 
 type Key = [number, [number, number, number], [number, number, number]];
 /** What a change of place passes through. Always light: a dark one looks like the page has failed. */
 const CABIN_LIGHT = [229, 220, 209], MIST = [214, 225, 238], SUNRISE_GLOW = [255, 226, 184], DARK: Record<number, number[]> = { 229: [104, 92, 80], 214: [44, 58, 96], 255: [44, 58, 96] }, NOON = [226, 236, 247]; // and by night, when white would dazzle
-const CLOUD = 0.75; // how far down the first stretch the airport takes over from the sky
+const CLOUD = 0.44; // how far down the first stretch we are inside the cloud, with the landing below it
+const TOUCH = 0.50; /** Where on the runway the wheels touch, in metres before the stand. */ export const DOWN = 540;
 const WIN_IN = 4.985, WIN_OUT = 5.75; // the window we come in by, and the one we leave by
 const WALK: Key[] = [
   [0.00, [WIN_IN, 0.29, 1.34], [WIN_IN + 0.1, 0.27, -1.4]], [0.12, [WIN_IN - 0.05, 0.50, 0.95], [WIN_IN + 0.9, 0.26, -1.4]], [0.30, [2.2, 0.66, 0.16], [6.6, 0.24, -1.0]],
@@ -93,7 +94,7 @@ const walk = (t: number, k: 1 | 2, out: THREE.Vector3) => { // Catmull-Rom with 
 };
 
 export class Director {
-  y = scrollY; flip = getRoute().side === 'left' ? 1 : 0; t = 0; L!: Layout; chapter: Chapter = 'sky'; p = 0; out = shot(); dusk = 1; mapOn = 0; groundY = 0; age = 9; /** The golden-hour picture between clouds and airport: how visible, and how far it has pushed in. */ plate = [0, 0]; /** A flash of cabin light, mist or sun that hides a change of place: [r, g, b, amount]. */ veil = [0, 0, 0, 0]; way = 1;
+  y = scrollY; flip = getRoute().side === 'left' ? 1 : 0; t = 0; L!: Layout; chapter: Chapter = 'sky'; p = 0; out = shot(); dusk = 1; mapOn = 0; groundY = 0; age = 9; /** Falling through the cloud: 0 above it, 1 below. */ pass = 0; /** A flash of cabin light, mist or sun that hides a change of place: [r, g, b, amount]. */ veil = [0, 0, 0, 0]; way = 1;
   private s = { sky: shot(), arrive: shot(), cabin: shot(), view: shot(), craft: shot(), seat: shot(), run: shot(), map: shot(), a: shot() };
   private goal = { x: -98, z: -25, D: 1230 }; private c = { ...PARTS.all, at: [...PARTS.all.at] }; private turn = 0; private gearDown = 0;
   private path: THREE.CatmullRomCurve3; private home: THREE.Vector3; curve?: THREE.QuadraticBezierCurve3; curveKey = '';
@@ -109,18 +110,30 @@ export class Director {
   private base(o: Shot): Shot { o.cloud = 0; o.map = 0; o.S = 0.001; o.show = true; o.cabin = false; o.apron = false; o.seat = false; o.pitch = o.roll = 0; o.clouds = 0; o.throttle = 1; o.gear = 0; o.landing = 0; o.sx = o.sy = 0; return o; }
 
   // ---- shots
-  /** Golden hour above the clouds: from the sun round to the Annapurna range, with the aircraft coming by. Then the airport, handing over to arrive() at u = 1.
-      The two are joined by a picture of the last moment above the clouds (#plate), so there is never an empty screen between them. */
+  /** Golden hour above the clouds: from the sun round to the Annapurna range, with the aircraft coming by. Then down through the cloud, and land() brings it in to Pokhara. */
   private sky(u: number): Shot {
-    if (u > CLOUD) { const a = this.arrive(0), k = 1 - Math.pow(1 - span(u, CLOUD, 1), 1.6); a.D *= lerp(1.10, 1, k); a.az -= 0.05 * this.way * (1 - k); return this.orbit(a); }
-    const o = this.base(this.s.sky), n = this.L.W < this.L.H, q = span(u, 0, 0.64), pan = ease(span(q, 0.04, 0.92)), sink = ease(q), s = MOODS.golden.gold.dir, m = (k: number) => k * 0.001;
-    o.ex = EX.ground; o.eye.set(this.home.x - 2.8, lerp(6.15, 5.05, sink), this.home.z + 2); const az = lerp(Math.atan2(s.x + 0.10, s.z - 0.18), Math.PI - 0.10, pan), tilt = lerp(-0.045, n ? -0.03 : -0.012, pan);
+    if (u > CLOUD) return this.land(span(u, CLOUD, 1));
+    const o = this.base(this.s.sky), n = this.L.W < this.L.H, q = span(u, 0, 0.36), dive = span(u, 0.30, CLOUD), pan = ease(span(q, 0.04, 0.92)), sink = ease(q), s = MOODS.golden.gold.dir, m = (k: number) => k * 0.001;
+    o.ex = EX.ground; o.eye.set(this.home.x - 2.8, lerp(6.15, 5.05, sink), this.home.z + 2); o.eye.y -= 1.75 * dive * dive; const az = lerp(Math.atan2(s.x + 0.10, s.z - 0.18), Math.PI - 0.10, pan), tilt = lerp(-0.045, n ? -0.03 : -0.012, pan) - 0.07 * ease(dive);
     o.fov = lerp(n ? 58 : 44, n ? 34 : 27, pan); va.set(Math.sin(az), tilt, Math.cos(az)); vb.copy(o.eye).add(va); facing(o.eye, vb, o.aim);
     // the aircraft overtakes from the left and settles in the middle
     const fly = 1 - Math.pow(1 - span(q, 0.30, 1), 2.2), away = n ? 128 : 74, side = lerp(n ? -75 : -95, 3, fly), up = lerp(-9, n ? -1 : -3.2, fly) + (quality.still ? 0 : Math.sin(this.t * 0.7) * 0.25 * (1 - sink));
-    va.set(Math.sin(az), 0, Math.cos(az)).normalize(); o.P.copy(o.eye).addScaledVector(va, m(away)); o.P.x += -va.z * m(side); o.P.z += va.x * m(side); o.P.y += m(up); o.yaw = lerp(-0.12, -0.50, fly); o.pitch = 0.03; o.roll = lerp(0.14, 0.03, fly); o.show = q > 0.28;
+    va.set(Math.sin(az), 0, Math.cos(az)).normalize(); o.P.copy(o.eye).addScaledVector(va, m(away)); o.P.x += -va.z * m(side); o.P.z += va.x * m(side); o.P.y += m(up - 7 * dive * dive); o.yaw = lerp(-0.12, -0.50, fly); o.pitch = lerp(0.03, -0.07, ease(dive)); o.roll = lerp(0.14, 0.03, fly); o.show = q > 0.28;
     o.T.copy(o.P); o.D = m(away); o.clouds = 1; o.cover = 0.56; o.band = [2.0, 3.75]; return o;
   }
+  /** One unbroken landing: out of the cloud behind the aircraft, down to the runway, wheels on, and a long roll to the stand, where it becomes arrive(0). */
+  private land(w: number): Shot {
+    const o = this.arrive(0), way = -Math.cos(ease(this.flip) * Math.PI), m = (k: number) => k * 0.001, air = clamp(w / TOUCH), roll = span(w, TOUCH, 1), alive = quality.still ? 0 : 1 - span(w, TOUCH - 0.08, TOUCH);
+    const s = w < TOUCH ? lerp(-1180, -DOWN, air) : -DOWN * Math.pow(1 - roll, 1.62), h = 74 * Math.pow(1 - air, 1.32); // metres before the stand, and metres up; both speeds carry through the touchdown
+    o.P.x += way * m(s); o.P.y += m(h) + m(Math.sin(this.t * 0.8) * 0.35 * alive * Math.min(1, h / 20)); o.pitch = lerp(0.008, 0.075, ease(span(w, TOUCH * 0.55, TOUCH * 0.97))) * (1 - ease(span(w, TOUCH + 0.01, TOUCH + 0.13))); o.roll = alive * Math.sin(this.t * 0.62) * 0.022;
+    o.gear = ease(span(w, 0.10, 0.32)); o.landing = lerp(1, 0.8, roll); o.throttle = lerp(0.9, 0.58, span(w, 0.2, 0.9));
+    // behind it at first, then round to its side as it slows
+    const k = ease(span(w, 0.26, 0.97)), D = o.D, n = this.narrow; o.az = lerp(-1.36 * way, o.az, k); o.el = lerp(0.115, o.el, ease(span(w, 0.22, 0.80))); o.D = lerp(m(n ? 96 : 66), D, k); o.fov = lerp(n ? 34 : 31, o.fov, k); o.sy = lerp(-0.07, 0, k);
+    o.T.copy(o.P); this.arrive2(o, k); this.smoke = span(w, TOUCH, TOUCH + 0.17); return this.orbit(o);
+  }
+  /** The stand shot looks a little ahead of the aircraft's middle; ease into that. */
+  private arrive2(o: Shot, k: number) { const way = -Math.cos(ease(this.flip) * Math.PI); o.T.x -= way * 0.0010 * k; o.T.y += 0.0004 * k; }
+  /** Tyre smoke at the touchdown point: 0 to 1, over once it is 1. */ smoke = 1;
   /** Swoops to the aircraft on the stand at Pokhara, then goes in at a cabin window. */
   private arrive(v: number): Shot {
     const o = this.base(this.s.arrive), f = ease(this.flip), n = this.narrow, way = -Math.cos(f * Math.PI), near = ease(span(v, 0, 0.44)), into = ease(span(v, 0.60, 1));
@@ -226,10 +239,10 @@ export class Director {
   /** Works out this frame's shot. Returns null when the page below covers the scene. */
   step(dt: number, pose?: number): Shot | null {
     const { L } = this; this.follow(); this.t += dt; this.age = (performance.now() - routeSince()) / 1000 + (routeSince() ? 0 : 9);
-    this.y = quality.still || Math.abs(scrollY - this.y) > L.H * 3 ? scrollY : damp(this.y, scrollY, 5.2, dt); const y = pose ?? this.y; this.plate[0] = 0; // a slow, heavy camera
+    this.y = quality.still || Math.abs(scrollY - this.y) > L.H * 3 ? scrollY : damp(this.y, scrollY, 5.2, dt); const y = pose ?? this.y; this.pass = 0; this.smoke = 1; // a slow, heavy camera
     this.way = getRoute().side === 'left' ? 1 : -1; this.flip = clamp(this.flip + this.way * (quality.still ? 1 : dt / 2.6)); if (y > L.end + 4) return null;
     const v = this.veil; v[3] = 0; const S = this.hour, at = (c: readonly number[], a: number) => { if (a > v[3]) { const n = DARK[c[0]], d = c === SUNRISE_GLOW ? NOON : c; for (let i = 0; i < 3; i++) v[i] = Math.round(c[i] * S.gold + d[i] * S.day + n[i] * S.night); v[3] = a; } }; this.p = 0; let o: Shot;
-    if (y < L.arrive) { this.chapter = 'sky'; this.w.use('annapurna'); const u = span(y, L.sky, L.arrive); o = this.sky(u); this.mood('golden', 'stand', u > CLOUD ? 1 : 0); if (u < CLOUD) o.cover = lerp(0.50, 0.66, this.air.cloud); this.plate[0] = ease(span(u, 0.655, CLOUD - 0.015)) * (1 - ease(span(u, CLOUD + 0.015, 0.97))); this.plate[1] = span(u, CLOUD - 0.03, 1); }
+    if (y < L.arrive) { this.chapter = 'sky'; this.w.use('annapurna'); const u = span(y, L.sky, L.arrive); o = this.sky(u); this.mood('golden', 'stand', u > CLOUD ? 1 : 0); if (u < CLOUD) o.cover = lerp(0.50, 0.66, this.air.cloud); this.pass = span(u, CLOUD - 0.12, CLOUD + 0.12); at(MIST, ease(span(u, CLOUD - 0.07, CLOUD - 0.008)) * (1 - ease(span(u, CLOUD + 0.008, CLOUD + 0.085)))); }
     else if (y < L.cabin) { this.chapter = 'arrive'; this.w.use('annapurna'); const q = span(y, L.arrive, L.cabin); o = this.arrive(q); this.mood('stand', 'stand', 0); at(CABIN_LIGHT, span(q, 0.92, 0.985)); }
     else if (y < L.everest) { this.chapter = 'cabin'; this.w.use('everest'); const q = span(y, L.cabin, L.everest); o = this.cabin(q); this.mood('morning', 'morning', 0); at(CABIN_LIGHT, 1 - span(q, 0.0, 0.07)); }
     else if (y < L.seat - L.H * 0.5) {

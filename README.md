@@ -34,7 +34,7 @@ Add `?q=low` or `?q=high` to the address to force the light or full version. Pho
 | Still picture and restart if the graphics chip drops the scene | `src/scene/BuddhaScene.tsx`, `#rest` in `src/styles.css` |
 | Mountains and sky | `src/scene/HimalayaTerrain.tsx`, `src/scene/world.ts` |
 | Blender views of Everest, projected onto the live terrain | `src/scene/views.ts`, pictures in `public/views` |
-| Golden-hour join between clouds and airport | `#plate` in `src/App.tsx`, pictures in `public/sky`, retaken with `scripts/sky_plate.py` |
+| The landing at Pokhara that joins the clouds to the airport | `land()` in `src/lib/director.ts`; the cloud it sinks through is `#pass`, made with `scripts/cloud_pass.py`; tyre smoke and runway lights are in `src/scene/Tarmac.tsx` |
 | Volume clouds | `src/scene/clouds.ts` |
 | Cabin | `src/scene/Cabin.tsx` |
 | "Pick your seat": which peaks each seat sees | `src/lib/seat.ts` (positions, heights, sight lines), `Seat` in `src/App.tsx` (the seat map), `seatShot` in `src/lib/director.ts` (the camera) |

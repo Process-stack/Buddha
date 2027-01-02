@@ -12,7 +12,7 @@ export const contact = { uContact: { value: null as THREE.Texture | null }, uAt:
 export function NightLights({ on }: { on: { value: number } }) {
   const kit = useMemo(() => {
     const at: number[] = [], col: number[] = [], put = (x: number, z: number, c: [number, number, number]) => { at.push(x, GROUND + 0.35, z); col.push(...c); };
-    for (let x = 130; x <= 1730; x += 60) for (const z of [-22.4, 22.4]) put(x, z, x > 1400 ? [1, 0.62, 0.18] : [1, 0.86, 0.62]); for (let z = -19; z <= 19; z += 3.8) put(118, z, [0.1, 1, 0.35]);
+    for (let x = 130; x <= 1730; x += 60) for (const z of [-22.4, 22.4]) for (const e of [1, -1]) put(x * e, z, x > 1400 ? [1, 0.62, 0.18] : [1, 0.86, 0.62]); for (let z = -19; z <= 19; z += 3.8) put(118, z, [0.1, 1, 0.35]);
     for (let x = -96; x <= 96; x += 16) put(x, 26, [0.16, 0.34, 1]); // blue along the taxiway
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     const m = new THREE.ShaderMaterial({ uniforms: { uOn: on, uH: { value: 800 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexColors: true,
@@ -24,6 +24,21 @@ export function NightLights({ on }: { on: { value: number } }) {
   return <points geometry={kit.g} material={kit.m} frustumCulled={false} renderOrder={5} onBeforeRender={(gl) => { kit.m.uniforms.uH.value = gl.getDrawingBufferSize(VP).y / 2; }} />;
 }
 const VP = new THREE.Vector2();
+
+/** Smoke streaming from the main wheels as they touch. Driven by the scroll, so it also plays backwards. */
+export const puff = { uAge: { value: 1 }, uWay: { value: 1 }, uLit: { value: new THREE.Color(1, 1, 1) } };
+export function TyreSmoke({ at }: { at: number }) {
+  const kit = useMemo(() => {
+    const n = 260, p = new Float32Array(n * 3), s = new Float32Array(n * 3); for (let i = 0; i < n; i++) { const r = (k: number) => { const v = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return v - Math.floor(v); }; p.set([(i / n) * 96 + r(1) * 1.5, GROUND + 0.2, (i % 2 ? 2.05 : -2.05) + (r(2) - 0.5) * 0.7], i * 3); s.set([r(3), r(4), r(5)], i * 3); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('seed', new THREE.BufferAttribute(s, 3));
+    const m = new THREE.ShaderMaterial({ uniforms: { ...puff, uH: { value: 800 }, uAt: { value: at } }, transparent: true, depthWrite: false,
+      vertexShader: 'attribute vec3 seed; varying float vA; uniform float uAge,uWay,uH,uAt; void main(){ float born=position.x*.0035, t=clamp((uAge-born)/.55,0.,1.), g=sqrt(t); vec3 q=vec3(uWay*(position.x-uAt+g*(3.+seed.x*9.)), position.y+g*(.5+seed.y*3.2), position.z+sign(position.z)*g*(1.+seed.z*4.)); vA=(1.-t)*(1.-t)*smoothstep(0.,.05,t)*(1.-position.x/125.); vec4 p=modelViewMatrix*vec4(q,1.); gl_Position=projectionMatrix*p; gl_PointSize=min(uH*projectionMatrix[1][1]*(.9+g*(4.6+seed.x*4.2))/-p.z,420.); }',
+      fragmentShader: 'varying float vA; uniform vec3 uLit; void main(){ float r=length(gl_PointCoord-.5)*2.; gl_FragColor=vec4(uLit,vA*.30*pow(max(0.,1.-r*r),2.)); }' });
+    return { g, m };
+  }, [at]);
+  useEffect(() => () => { kit.g.dispose(); kit.m.dispose(); }, [kit]);
+  return <points geometry={kit.g} material={kit.m} frustumCulled={false} renderOrder={6} onBeforeRender={(gl) => { kit.m.uniforms.uH.value = gl.getDrawingBufferSize(VP).y / 2; }} />;
+}
 
 /** Concrete apron that turns to grass and then fades into the valley. Lives in the aircraft's scene, in metres. */
 export function Tarmac() {

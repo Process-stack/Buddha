@@ -151,7 +151,7 @@ export default function App() {
       <div className="backdrop"><Guard><Suspense fallback={null}><BuddhaScene /></Suspense></Guard></div>
       <p className="sr" aria-live="polite">{`${r.a.name} to ${r.b.name}, ${nice(r.f.minutes)}. Sit on the ${r.side}.`}</p>
       <Nav />
-      <picture id="plate" aria-hidden="true"><source media="(max-aspect-ratio: 1/1)" srcSet={resolve(url(`/sky/golden${set}_tall.webp`))} /><img src={resolve(url(`/sky/golden${set}.webp`))} alt="" /></picture>
+      <div id="pass" aria-hidden="true">{[0, 1, 2].map((i) => <i key={i} style={{ backgroundImage: `url(${resolve(url('/sky/pass.webp'))})` }} />)}</div>
       <div id="veil" aria-hidden="true" />
       <Rain />
       <div id="progress" aria-hidden="true"><i /></div>

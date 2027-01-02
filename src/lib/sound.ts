@@ -15,9 +15,9 @@ export function mixAt(y: number, L: Places, seatRow = 5, part = 'all'): Mix {
   const { H } = L, m = { ...QUIET };
   if (L.routes < H * 3) return { ...m, wind: 0.3 * (1 - span(y, 0, H)), open: 1 - span(y, 0, H) }; // the page without 3D
   if (y < L.arrive) {
-    const u = span(y, L.sky, L.arrive), q = span(u, 0, 0.64), hero = 1 - span(y, 0, H * 0.8), fly = 1 - Math.pow(1 - span(q, 0.28, 1), 2.2), land = ease(span(u, 0.66, 0.8));
+    const u = span(y, L.sky, L.arrive), q = span(u, 0, 0.36), hero = 1 - span(y, 0, H * 0.8), fly = 1 - Math.pow(1 - span(q, 0.28, 1), 2.2), land = ease(span(u, 0.44, 0.92)), low = span(u, 0.40, 0.50);
     const by = { engine: lerp(0.55 * hero, 0.72, fly), power: 0.82, clear: lerp(0.3, 0.72, fly), pan: lerp(-0.75, 0, Math.max(fly, hero)), wind: lerp(0.34, 0.2, fly), gale: 0.15 };
-    return { ...m, engine: lerp(by.engine, 0.42, land), power: lerp(by.power, 0.18, land), clear: lerp(by.clear, 0.6, land), pan: by.pan * (1 - land), wind: lerp(by.wind, 0.08, land), gale: 0.15 * (1 - land), open: Math.max(hero, land) };
+    return { ...m, engine: lerp(by.engine, 0.42, land), power: lerp(by.power, 0.18, land), clear: lerp(by.clear, 0.6, land), pan: by.pan * (1 - land), wind: lerp(by.wind, 0.08, land), gale: 0.15 * (1 - land), open: Math.max(hero, low) };
   }
   if (y < L.cabin) { const v = span(y, L.arrive, L.cabin), near = ease(span(v, 0, 0.5)), into = ease(span(v, 0.72, 0.98)); return { ...m, engine: lerp(lerp(0.42, 0.72, near), 0.58, into), power: lerp(0.18, 0.5, into), clear: lerp(lerp(0.6, 0.95, near), 0.16, into), cabin: 0.75 * into, wind: 0.08 * (1 - into), open: lerp(1, 0.22, into) }; }
   if (y < L.everest) { const q = span(y, L.cabin, L.everest), out = ease(span(q, 0.84, 1)); return { ...m, engine: lerp(0.6, 0.05, out), power: lerp(0.5, 0.8, span(q, 0, 0.3)), clear: 0.16, cabin: 0.8 * (1 - out), wind: 0.42 * out, gale: 0.35 * out, open: 0.22 * (1 - span(q, 0, 0.5)) }; }

@@ -4,7 +4,7 @@ import { getWeather, watchWeather } from './lib/weather';
 const top = (s: string) => (document.querySelector(s)?.getBoundingClientRect().top ?? 0) + scrollY;
 /** How much rain or snow falls in front of the camera here: on the first page, at the airport and at take-off. High over Everest and inside the cabin there is none. */
 export function outdoors(y: number, H: number, at: { arrive: number; cabin: number; takeoff: number; routes: number }) {
-  const up = (a: number, b: number) => Math.min(1, Math.max(0, (y - a) / (b - a))), air = at.arrive - (at.arrive - H) * 0.34;
+  const up = (a: number, b: number) => Math.min(1, Math.max(0, (y - a) / (b - a))), air = at.arrive - (at.arrive - H) * 0.51;
   if (at.routes < H * 3) return 1 - up(0, H * 0.7); // the page without 3D
   return Math.max(1 - up(H * 0.5, H * 1.1), up(air - H * 0.25, air + H * 0.15) * (1 - up(at.cabin - (at.cabin - at.arrive) * 0.34, at.cabin - (at.cabin - at.arrive) * 0.16)), up(at.takeoff - H * 0.45, at.takeoff - H * 0.1) * (1 - up(at.routes - H * 1.5, at.routes - H * 0.9)));
 }

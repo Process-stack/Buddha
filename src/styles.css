@@ -70,11 +70,11 @@ header::after{content:"";position:absolute;inset:auto 0 0;height:1px;background:
 /* weather on the first page */
 :root{--lk:brightness(1);--wx:brightness(1);--murk:0}
 [data-weather=cloudy]{--wx:saturate(.52) brightness(.90);--murk:.22}[data-weather=rain]{--wx:saturate(.30) brightness(.74) contrast(.96);--murk:.42}[data-weather=fog]{--wx:saturate(.40) brightness(.96) contrast(.86);--murk:1}[data-weather=snow]{--wx:saturate(.34) brightness(.92) contrast(.92);--murk:.6}
-#hero video{filter:var(--lk) var(--wx);transition:filter 1.2s}#plate img,#rest{filter:var(--wx)}
+#hero video{filter:var(--lk) var(--wx);transition:filter 1.2s}#rest{filter:var(--wx)}
 #hero .murk{--m:214,221,230;position:absolute;inset:-4% -12%;opacity:var(--murk);transition:opacity 1.2s;background:radial-gradient(60% 34% at 30% 30%,rgba(var(--m),.72),transparent),radial-gradient(70% 40% at 78% 24%,rgba(var(--m),.80),transparent),linear-gradient(rgba(var(--m),.50),rgba(var(--m),.82) 34%,rgba(var(--m),.40));animation:drift 34s ease-in-out infinite alternate}
 [data-sky=night] #hero .murk{--m:58,72,106}[data-sky=dawn] #hero .murk,[data-sky=dusk] #hero .murk{--m:214,200,196}
 /* nothing extra to draw in clear weather */
-[data-weather=clear]:not([data-sky=dusk]) #hero video,[data-weather=clear] #plate img,[data-weather=clear] #rest{filter:none}[data-weather=clear] #hero .murk{animation:none;visibility:hidden}
+[data-weather=clear]:not([data-sky=dusk]) #hero video,[data-weather=clear] #rest{filter:none}[data-weather=clear] #hero .murk{animation:none;visibility:hidden}
 @keyframes drift{from{transform:translateX(-3%)}to{transform:translateX(5%)}}
 #rain{position:fixed;inset:0;width:100%;height:100%;z-index:6;pointer-events:none;opacity:0}
 
@@ -87,8 +87,8 @@ header::after{content:"";position:absolute;inset:auto 0 0;height:1px;background:
 .clock:focus-within{outline:2px solid var(--marigold);outline-offset:2px}@media (hover:hover){.clock:hover{background:rgba(10,18,44,.62)}}
 
 /* the journey: empty stretches of page that move the camera */
-#sky-run{height:210vh}#arrive{height:270vh;scroll-margin-top:-140vh}#cabin{height:380vh;scroll-margin-top:-160vh}#everest{height:470vh;scroll-margin-top:-45vh}#aircraft{height:270vh;scroll-margin-top:-40vh;cursor:grab;touch-action:pan-y;user-select:none}#seat{height:330vh;scroll-margin-top:-60vh;cursor:grab;touch-action:pan-y;user-select:none}#aircraft.drag,#seat.drag{cursor:grabbing}#takeoff{height:360vh;scroll-margin-top:-190vh}
-#plate{position:fixed;inset:0;z-index:1;opacity:0;visibility:hidden;overflow:hidden;pointer-events:none}#plate img{display:block;width:100%;height:100%;object-fit:cover;will-change:transform}
+#sky-run{height:440vh}#arrive{height:270vh;scroll-margin-top:-140vh}#cabin{height:380vh;scroll-margin-top:-160vh}#everest{height:470vh;scroll-margin-top:-45vh}#aircraft{height:270vh;scroll-margin-top:-40vh;cursor:grab;touch-action:pan-y;user-select:none}#seat{height:330vh;scroll-margin-top:-60vh;cursor:grab;touch-action:pan-y;user-select:none}#aircraft.drag,#seat.drag{cursor:grabbing}#takeoff{height:360vh;scroll-margin-top:-190vh}
+#pass{--lit:brightness(1);position:fixed;inset:0;z-index:2;visibility:hidden;overflow:hidden;pointer-events:none}#pass i{position:absolute;inset:-6% -12%;background:center/100% 100% no-repeat;filter:var(--lit);will-change:transform}[data-sky=dawn] #pass,[data-sky=dusk] #pass{--lit:sepia(.30) saturate(1.25) hue-rotate(-14deg)}:is([data-weather=cloudy],[data-weather=rain],[data-weather=fog],[data-weather=snow]) #pass{--lit:saturate(.5) brightness(.88)}[data-sky=night] #pass{--lit:brightness(.44) sepia(1) hue-rotate(180deg) saturate(1.35)}@media (max-aspect-ratio:1/1){#pass i{background-size:cover}}
 #rest{position:absolute;inset:0;background:#b9c6dc center/cover;opacity:0;transition:opacity .9s;pointer-events:none}body:not(.ready) #rest,.rest #rest{opacity:1}
 #veil{position:fixed;inset:0;z-index:1;opacity:0;pointer-events:none}
 .stops{position:fixed;inset:0;z-index:2;pointer-events:none;overflow:hidden}
