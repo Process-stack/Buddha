@@ -49,31 +49,46 @@ function Timetable() {
   );
 }
 
-const PARTS: [Part, string, string][] = [
-  ['wing', 'Wing', 'It sits on top of the cabin, so you look down at the hills instead of along a wing.'],
-  ['props', 'Propellers', 'Two turboprops with six blades each. Each propeller is 3.93 metres across.'],
-  ['cabin', 'Cabin', 'Two seats either side of the aisle. There is no middle seat.'],
-  ['gear', 'Landing gear', 'The main wheels fold into the pods on the belly, so nothing hangs under the wing.'],
-  ['tail', 'Tail', 'The tailplane rides high on the fin, clear of the air coming off the propellers.'],
+/** Part, name, figure, what the figure is, and why it matters. Sources are in the README. */
+const PARTS: [Exclude<Part, 'all'>, string, string, string, string][] = [
+  ['deck', 'Flight deck', '5 screens', 'in front of two pilots', 'On the new ATR 72-600 they replace most of the older dials.'],
+  ['props', 'Propellers', '3.93 m', 'across, with six blades each', 'That is about twice the height of a tall person. A turboprop engine turns each one.'],
+  ['wing', 'Wing', '27.05 m', 'from tip to tip', 'It sits on top of the cabin, so you look down at the hills instead of along a wing.'],
+  ['cabin', 'Cabin', '70 seats', 'on the ATR 72-500', 'There are two either side of the aisle, so nobody gets a middle seat.'],
+  ['door', 'Door', 'At the back', 'is where you board', 'The wide door near the front is for bags and cargo.'],
+  ['gear', 'Landing gear', '3 legs', 'fold away after take-off', 'The main wheels tuck into the pods on the belly, so nothing hangs under the wing.'],
+  ['tail', 'Tail', '7.65 m', 'from the ground to the top', 'The tailplane rides high on the fin, clear of the air coming off the propellers.'],
 ];
 function Aircraft() {
-  const [open, setOpen] = useState<Part>('all'), [turn, setTurn] = useState(0), note = PARTS.find((p) => p[0] === open)?.[2];
-  const look = (p: Part) => { const n = open === p ? 'all' : p; setOpen(n); craft.part = n; craft.turn = 0; setTurn(0); };
-  useEffect(() => { // drag anywhere on the aircraft chapter to turn it
-    const el = document.querySelector<HTMLElement>('#aircraft')!; let x0 = 0, t0 = 0, on = false;
-    const down = (e: PointerEvent) => { on = true; x0 = e.clientX; t0 = craft.turn; el.setPointerCapture(e.pointerId); el.classList.add('drag'); }, move = (e: PointerEvent) => { if (!on) return; craft.turn = t0 + (e.clientX - x0) * 0.007; setTurn(((craft.turn * 180 / Math.PI + 540) % 360 + 360) % 360 - 180); }, end = () => { on = false; el.classList.remove('drag'); };
-    el.addEventListener('pointerdown', down); el.addEventListener('pointermove', move); el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
-    return () => { el.removeEventListener('pointerdown', down); el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', end); el.removeEventListener('pointercancel', end); };
+  const [open, setOpen] = useState<Part>('all'), [turn, setTurn] = useState(0), note = PARTS.find((p) => p[0] === open);
+  const look = (p: Part) => { craft.part = craft.part === p ? 'all' : p; craft.turn = 0; setOpen(craft.part); setTurn(0); };
+  useEffect(() => { // drag anywhere on the aircraft chapter to turn it; a tap goes to the part under it, and a tap on the sky goes back
+    const el = document.querySelector<HTMLElement>('#aircraft')!, dots = [...document.querySelectorAll<HTMLElement>('.dot')]; let x0 = 0, y0 = 0, t0 = 0, at = 0, on = false, moved = false;
+    const point = (p?: Part | null) => { el.classList.toggle('tap', !!p); dots.forEach((d) => d.classList.toggle('near', d.dataset.part === p)); };
+    const down = (e: PointerEvent) => { on = true; moved = false; x0 = e.clientX; y0 = e.clientY; at = e.timeStamp; t0 = craft.turn; el.setPointerCapture(e.pointerId); };
+    const move = (e: PointerEvent) => {
+      if (!on) { if (e.pointerType === 'mouse') point(craft.pick?.(e.clientX, e.clientY)); return; }
+      if (!moved && Math.hypot(e.clientX - x0, e.clientY - y0) < 7) return; if (!moved) { moved = true; point(); el.classList.add('drag'); }
+      craft.turn = t0 + (e.clientX - x0) * 0.007; setTurn(((craft.turn * 180 / Math.PI + 540) % 360 + 360) % 360 - 180);
+    };
+    const end = () => { on = false; el.classList.remove('drag'); }, leave = () => point();
+    const up = (e: PointerEvent) => { const tap = on && !moved && e.timeStamp - at < 600; end(); if (!tap || !craft.pick) return; const p = craft.pick(e.clientX, e.clientY) ?? 'all'; if (p !== craft.part) look(p); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && craft.part !== 'all') look('all'); };
+    const all = [['pointerdown', down], ['pointermove', move], ['pointerup', up], ['pointercancel', end], ['pointerleave', leave]] as [string, EventListener][]; all.forEach(([n, f]) => el.addEventListener(n, f)); addEventListener('keydown', esc);
+    return () => { all.forEach(([n, f]) => el.removeEventListener(n, f)); removeEventListener('keydown', esc); };
   }, []);
   return (
-    <section className="stop" data-in="aircraft" data-show="0.30 0.40 0.86 0.94" aria-labelledby="ac-h">
-      <h2 id="ac-h">Aircraft</h2>
-      <p>{note ?? 'Every flight is an ATR. The newest is 9N-AOS, the first ATR 72-600 in Nepal, which joined the fleet in September 2026.'}</p>
-      <div className="parts">
-        {PARTS.map(([p, n]) => <button key={p} type="button" aria-pressed={open === p} onClick={() => look(p)}>{n}</button>)}
-        <label>Turn <input type="range" min={-180} max={180} value={turn} onChange={(e) => { setTurn(+e.target.value); craft.turn = +e.target.value * Math.PI / 180; }} /></label>
-      </div>
-    </section>
+    <>
+      <div id="dots" aria-hidden="true">{PARTS.map(([p, n]) => <button key={p} type="button" tabIndex={-1} className={open === p ? 'dot on' : 'dot'} data-part={p} onClick={() => look(p)}><span>{n}</span></button>)}</div>
+      <section className="stop" data-in="aircraft" data-show="0.30 0.40 0.86 0.94" aria-labelledby="ac-h">
+        <h2 id="ac-h">{note ? note[1] : 'Aircraft'}</h2>
+        <p aria-live="polite">{note ? <><b className="fig">{note[2]}</b> {note[3]}. {note[4]}</> : 'Tap any part of the plane to fly to it. The newest is 9N-AOS, the first ATR 72-600 in Nepal, which joined the fleet in September 2026.'}</p>
+        <div className="parts">
+          {PARTS.map(([p, n]) => <button key={p} type="button" aria-pressed={open === p} onClick={() => look(p)}>{n}</button>)}
+          <label>Turn <input type="range" min={-180} max={180} value={turn} onChange={(e) => { setTurn(+e.target.value); craft.turn = +e.target.value * Math.PI / 180; }} /></label>
+        </div>
+      </section>
+    </>
   );
 }
 

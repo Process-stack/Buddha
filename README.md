@@ -26,6 +26,7 @@ Add `?q=low` or `?q=high` to the address to force the light or full version. Pho
 | How long each stop lasts | the heights under "the journey" in `src/styles.css` |
 | Renderer, bloom, vignette, tone mapping | `src/scene/BuddhaScene.tsx` |
 | Propellers, lamps, landing gear | `src/scene/AtrAircraft.tsx` |
+| Tapping the plane: dots, and which part is under a finger | `src/scene/tap.ts`; the facts are `PARTS` in `src/App.tsx`; where the camera goes is `PARTS` in `src/lib/director.ts` |
 | Sound: propellers, cabin and wind, made in the browser with no audio files | `src/lib/sound.ts` (`mixAt` sets what is heard where) |
 | Smooth scrolling: how many pixels to draw | `src/lib/pace.ts` (add `?px=2` to the address to hold 2 million) |
 | Still picture and restart if the graphics chip drops the scene | `src/scene/BuddhaScene.tsx`, `#rest` in `src/styles.css` |
@@ -75,6 +76,7 @@ To use another ATR mesh, import it, name the moving parts as listed in `HERO` in
 ## Sources
 
 - Timetable: caanepal.gov.np. Company facts: Buddha Air company profile 2024 and buddhaair.com. ATR 72-600: Online Khabar, September 2026.
+- Aircraft facts: propeller, span and height from ATR's ATR 72-600 factsheet and SKYbrary; 70 seats from buddhaair.com (ATR 72-500); five cockpit screens and the front cargo and rear passenger doors from Airframer.
 - Elevation: Copernicus DEM. Ground colour: NASA Blue Marble. Both resampled from grids in the public repository `aayushpoudel877-collab/hulaki`. West and east of Everest: NASA SRTM v2.1, public domain, from USGS.
 - Boundary: nepal-geojson (MIT). three.js, React Three Fiber, drei (MIT), postprocessing (Zlib). Tailwind CSS (MIT), Lucide (ISC). Type: Inter, Playfair Display and Anek by Ek Type (all OFL).
 - Rock and snow photographs: Poly Haven (CC0).

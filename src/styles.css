@@ -135,6 +135,15 @@ dd{margin:0;font-weight:700;font-size:1.12rem}
 #passing i{font-style:normal;font-weight:650;font-size:.42em;margin-left:auto;font-variant-numeric:tabular-nums}
 
 /* aircraft */
+#aircraft.tap{cursor:pointer}
+.dot{position:absolute;left:0;top:0;width:44px;height:44px;margin:-22px 0 0 -22px;border:0;background:none;pointer-events:auto;cursor:pointer;visibility:hidden;opacity:0}
+.dot::before{content:"";position:absolute;inset:14px;border-radius:50%;background:#fff;border:4px solid rgba(20,36,96,.82);box-shadow:0 0 0 1.5px rgba(255,255,255,.9),0 2px 10px rgba(8,16,50,.45);transition:transform .2s}
+.dot.on::before{background:var(--marigold)}.dot.near::before,.dot:hover::before{transform:scale(1.3)}
+.dot span{position:absolute;left:38px;top:50%;translate:0 -50%;padding:5px 10px;border-radius:7px;background:rgba(14,26,72,.88);color:#fff;font-weight:600;font-size:1rem;line-height:1.1;white-space:nowrap;opacity:0;transition:opacity .2s;pointer-events:none}
+.dot.near span,.dot:hover span{opacity:1}.dot.on span{opacity:0}
+.no3d #dots{display:none}
+@media (max-width:859px){.dot{width:34px;height:34px;margin:-17px 0 0 -17px}.dot::before{inset:9px}}
+.fig{font-weight:700;color:var(--marigold);font-size:1.3em;letter-spacing:-.01em}
 .parts{display:flex;flex-wrap:wrap;align-items:center;gap:8px 26px;margin-top:20px}
 .parts button{border:0;background:none;padding:6px 0 3px;font-weight:650;font-size:1.13rem;border-bottom:2px solid rgba(255,255,255,.45);cursor:pointer}
 .parts button:hover{border-color:#fff}

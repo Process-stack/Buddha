@@ -18,5 +18,5 @@ export const goTo = (c: string) => {
 };
 
 // Which part of the aircraft is being looked at, and how far it has been turned by hand.
-export type Part = 'all' | 'wing' | 'props' | 'cabin' | 'tail' | 'gear';
-export const craft = { part: 'all' as Part, turn: 0 };
+export type Part = 'all' | 'deck' | 'wing' | 'props' | 'cabin' | 'door' | 'tail' | 'gear';
+export const craft: { part: Part; turn: number; /** Which part is under this point on the page. Set by the 3D scene. */ pick?: (x: number, y: number) => Part | null } = { part: 'all', turn: 0 };

@@ -8,6 +8,7 @@ import { FILES, resolve, url, withDraco } from '../lib/assets';
 import { Director, RADIANCE } from '../lib/director';
 import { Hud } from '../lib/hud';
 import { clamp, ease } from '../lib/maths';
+import { Tap } from './tap';
 import { Pace } from '../lib/pace';
 import { quality } from '../lib/quality';
 import { setGround, setScreen } from '../lib/seat';
@@ -70,7 +71,7 @@ function Hangar({ world, seal, cabin, craft, rig, plane, apron, sun, env }: { wo
 
 function Stage({ world, onReady }: { world: World; onReady: () => void }) {
   const sky3d = suspend(() => buildClouds(world), ['clouds', world]);
-  const gl = useThree((s) => s.gl), scene = useThree((s) => s.scene), pace = useMemo(() => new Pace(gl.getContext() as WebGL2RenderingContext), [gl]), hangar = useMemo(() => new THREE.Scene(), []), director = useMemo(() => new Director(world), [world]), hud = useMemo(() => new Hud(director, world), [director, world]);
+  const gl = useThree((s) => s.gl), scene = useThree((s) => s.scene), pace = useMemo(() => new Pace(gl.getContext() as WebGL2RenderingContext), [gl]), hangar = useMemo(() => new THREE.Scene(), []), director = useMemo(() => new Director(world), [world]), hud = useMemo(() => new Hud(director, world), [director, world]), tap = useMemo(() => new Tap(), []);
   const cam = useMemo(() => new THREE.PerspectiveCamera(30, 1, 1, 3000), []), cam2 = useMemo(() => new THREE.PerspectiveCamera(30, 1, 0.3, 6000), []), v = useMemo(() => new THREE.Vector3(), []);
   const rig = useRef<THREE.Group>(null), plane = useRef<AircraftHandle>(null), apron = useRef<THREE.Group>(null), cabin = useRef<THREE.Group>(null), craftG = useRef<THREE.Group>(null), sun = useRef<THREE.DirectionalLight>(null), sky = useRef<THREE.HemisphereLight>(null), wind = useRef(0), shown = useRef(0), warm = useRef(false), seal = useRef<THREE.Group>(null), drawn = useRef(''), touched = useRef(0), owed = useRef(0);
   useEffect(() => { const f = () => { touched.current = performance.now(); }, list = ['scroll', 'pointerdown', 'pointermove', 'keydown', 'wheel', 'input']; list.forEach((n) => addEventListener(n, f, { passive: true })); return () => list.forEach((n) => removeEventListener(n, f)); }, []);
@@ -85,6 +86,7 @@ function Stage({ world, onReady }: { world: World; onReady: () => void }) {
   }, [gl, scene, hangar, cam, cam2]);
   useEffect(() => { gl.toneMapping = post ? THREE.NoToneMapping : THREE.AgXToneMapping; gl.toneMappingExposure = EXPOSURE; gl.domElement.classList.toggle('graded', !post); return () => post?.c.dispose(); }, [gl, post]);
   useEffect(() => { hud.measure(); const m = () => hud.measure(); addEventListener('resize', m); const o = new ResizeObserver(m); o.observe(document.body); return () => { removeEventListener('resize', m); o.disconnect(); hud.dispose(); }; }, [hud]);
+  useEffect(() => { tap.ready(); return () => tap.dispose(); }, [tap]);
   useEffect(() => () => { hangar.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); ([] as THREE.Material[]).concat(m.material).forEach((q) => q.dispose()); } }); hangar.environment?.dispose(); useGLTF.clear(FILES.aircraft); useGLTF.clear(CABIN); sky3d.dispose(); }, [hangar, sky3d]);
 
   useFrame((_, raw) => {
@@ -114,7 +116,7 @@ function Stage({ world, onReady }: { world: World; onReady: () => void }) {
     // volume clouds for the big skies; the light version keeps flat sheets in the Everest valleys
     const valley = !quality.low && o.cloud > 0.01 && o.clouds < 0.01; if (valley) U.uCloud.value = 0;
     sky3d.draw(gl, cam, valley ? o.cloud * (1 - o.map) : o.clouds, valley ? 0.50 : o.cover, valley ? [3.1, 5.0] : o.band);
-    world.view(o.D > 160, cam.position); if (!early) hud.frame(o, cam, dt);
+    world.view(o.D > 160, cam.position); if (!early) { hud.frame(o, cam, dt); if (rig.current) tap.frame(cam2, rig.current, W, H, director.chapter === 'craft' ? hud.craftOn : 0, quality.still, dt); }
     const ch = director.chapter; if (!early) world.views?.update(gl, world, cam.position, ch === 'view' || ch === 'craft' || (ch === 'cabin' && director.y > director.L.cabin + (director.L.everest - director.L.cabin) * 0.05), ch === 'arrive' && director.y > (director.L.arrive + director.L.cabin) / 2, dt, quality.still);
     if (post) { post.near.enabled = o.show; post.c.render(dt); } else { gl.autoClear = false; gl.clear(); gl.render(scene, cam); if (o.show) { gl.clearDepth(); gl.render(hangar, cam2); } }
     pace.end();

@@ -36,6 +36,7 @@ const shot = (): Shot => ({ T: new THREE.Vector3(), D: 1, az: 0, el: 0, fov: 25,
 
 const PARTS: Record<Part, { az: number; el: number; D: number; at: [number, number, number] }> = {
   all: { az: 0.62, el: 0.07, D: 42, at: [0, 0.6, 0] }, wing: { az: 0.35, el: 0.62, D: 30, at: [0, 1, 2] }, props: { az: 0.86, el: 0.035, D: 7.2, at: [3.16, 1.02, 3.7] },
+  deck: { az: 0.95, el: 0.07, D: 11.5, at: [10.2, 0.35, 0.3] }, door: { az: 3.62, el: 0.03, D: 14, at: [-7.7, -0.05, -1.2] },
   cabin: { az: 0.3, el: 0.02, D: 15, at: [6.2, 0.3, 0.6] }, tail: { az: -0.72, el: 0.12, D: 21, at: [-11, 2.4, 0] }, gear: { az: 0.6, el: -0.03, D: 13, at: [0.6, -1.6, 1.2] },
 };
 export interface Layout { W: number; H: number; sky: number; arrive: number; cabin: number; everest: number; aircraft: number; seat: number; takeoff: number; routes: number; end: number }
